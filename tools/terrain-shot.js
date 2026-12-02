@@ -9,7 +9,8 @@ const path=require('node:path');
   await page.goto('file://'+path.resolve(__dirname,'../index.html'));
   await page.waitForTimeout(3000);
   const cards=[];
-  for(let i=0;i<20;i++) {
+  const total=await page.evaluate(()=>STAGES.length);
+  for(let i=0;i<total;i++) {
    const title=await page.evaluate(i=>{
     loadStage(i); state.phase='wave';state.spawnQueue=[];state.openRows=CFG.BOARD_H;
     state.towers=[];state.enemies=[];update=()=>{};decayEffects=()=>{};
@@ -22,6 +23,6 @@ const path=require('node:path');
   await page.setContent(`<style>body{margin:0;background:#141a1c;color:white;font:16px sans-serif;display:grid;grid-template-columns:repeat(5,1fr)}figure{margin:6px}img{width:100%}figcaption{height:24px}</style>${cards.join('')}`);
   await page.screenshot({path:'/tmp/canthold-all-maps.png',fullPage:true});
   if(errors.length)throw Error(errors.join('\n'));
-  console.log('PASS: 20 stages captured, no page errors; /tmp/canthold-all-maps.png');
+  console.log(`PASS: ${total} stages captured, no page errors; /tmp/canthold-all-maps.png`);
  } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

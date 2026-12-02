@@ -1,7 +1,7 @@
 // 천장 시뮬 — **「무엇을 해도 못 깨는 판」이 있는가**를 재는 자다.
 //
 //   node tools/ceiling.js            한 판 (STAGE=17)
-//   node tools/ceiling.js --all      스무 판
+//   node tools/ceiling.js --all      전 판
 //   node tools/ceiling.js --stages=16,17,18   판을 골라서
 //   CFG_OVERRIDE='{"HP_KNEE":26}' node tools/ceiling.js --all
 //
