@@ -99,7 +99,7 @@ for (let i = 0; i < g.STAGES.length; i++) {
   assert.ok(!g.draws.images.some(a => a.slice(1).some(v => typeof v === 'number' && !Number.isFinite(v))));
   g.state.towers.length = 0;
 }
-console.log('PASS: all 20 stage themes render without changing saved state or combat RNG');
+console.log(`PASS: all ${g.STAGES.length} stage themes render without changing saved state or combat RNG`);
 g.loadStage(0);g.state.phase='build';g.state.gold=99999;g.state.deck=g.KIND_KEYS.slice();
 g.summon('frost');
 g.draws.reset();g.drawAuraFields();const single=g.draws.count('fillRect');
@@ -128,5 +128,5 @@ if(process.argv.includes('--compare-head')) {
     const after=seeded(()=>sim.greedy(sim.load(),{stage}));
     assert.deepEqual(after,before,`Combat changed in stage ${stage+1}`);
   }
-  console.log('PASS: all 20 seeded battles match HEAD, including RNG call counts');
+  console.log(`PASS: all ${g.STAGES.length} seeded battles match HEAD, including RNG call counts`);
 }

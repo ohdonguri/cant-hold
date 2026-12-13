@@ -1285,7 +1285,10 @@ function known(name, worse, detail, why) {
     g.loadStage(st);
     const L = g.lanes.length;
     if (L < 2) continue;
-    const N = 30;                 // 레인 수 1~3·5·6 어디로도 나눠떨어진다
+    // 레인 수 1~6 어디로도 나눠떨어지는 수다. **30 이었는데 4 로는 안 나눠떨어진다** —
+    // ㉑ 우물이 첫 4레인 판으로 붙으면서 8/8/7/7 로 빨간불이 났다. 라운드로빈은
+    // 멀쩡했고 틀린 것은 이 표본이었다.
+    const N = 60;
     state.enemies.length = 0;
     for (let i = 0; i < N; i++) g.spawnEnemy('grunt');
     const per = g.lanes.map((_, k) => state.enemies.filter(e => e.lane === k).length);
