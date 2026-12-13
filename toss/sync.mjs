@@ -6,22 +6,17 @@
 // 갈린다.** 여기도 같은 규칙을 쓴다 — 게임은 `../index.html` 한 벌뿐이고, 이 스크립트가
 // 그걸 그대로 가져와 **토스에 없는 것만** 걷어낸다.
 //
-//   1. 계정 절(구글 로그인 + Firestore)  →  스텁으로 갈아 끼운다
+//   1. 웹 저장·계정 절 → 토스 기기 저장소와 연결한다
 //   2. manifest 링크                      →  미니앱에는 홈 화면 추가가 없다
 //   3. favicon · apple-touch-icon 링크    →  토스는 콘솔에 올린 아이콘을 쓴다.
 //                                            게다가 toss/ 옆에 icons/ 가 없어서
 //                                            vite 가 참조를 못 풀고 빌드가 죽는다
-//   4. 토스 런타임(./toss.js) 삽입        →  광고·화면 적응. 게임 코드는 안 건드린다
+//   4. 토스 런타임(./toss.js) 삽입        →  광고·화면 적응·기록 복구
 //   5. 인트로의 빈 버전 자리              →  채널 버전을 찍는다. 기기에는 콘솔이 없어서
 //                                            QR 로 켠 판이 어느 판인지 화면에서만 갈린다
 //
 // **서비스워커는 애초에 없다.** cant-hold 는 등록 코드가 한 줄도 없어서 걷어낼 것이
 // 없다 — 아래 남으면 안 되는 목록이 그 사실을 계속 확인한다.
-//
-// 걷어내는 대신 **이름은 남긴다.** `cloud` · `cloudSave` · `cloudToggle` 은 게임의
-// persist()·그리기·탭 판정이 부르고 있어서, 지우면 그 자리에서 널이 된다. fruit-smash
-// 가 로그인 버튼 마크업을 안 지우고 런타임에 감추는 것과 같은 이유다. 여기서는 캔버스
-// 한 장뿐이라 감출 마크업이 없고, 대신 스텁의 `CLOUD_UI = false` 하나가 그 일을 한다.
 //
 // 표식을 못 찾으면 **조용히 넘어가지 않고 멈춘다.** 웹판 구조가 바뀐 것이고, 그대로
 // 두면 구글 로그인 코드가 토스 번들에 섞여 들어간다.
@@ -68,44 +63,51 @@ function findOnce(needle, label) {
   return at;
 }
 
-// ── 1) 계정 절을 스텁으로 갈아 끼운다 ────────────────────────
-// 웹판의 계정 코드는 인라인 스크립트 **안의 한 절**이라 <script> 경계로는 못 자른다
-// (그렇게 자르면 게임이 통째로 날아간다). 절의 머리 배너와 다음 절의 머리 배너를
-// 표식으로 잡아 그 사이를 들어낸다.
-const ACCOUNT_HEAD = '// 계정 (선택)';
-const ACCOUNT_END = '// ── 스테이지 선택 ─';
+// 게임의 v3 직렬화·이전·병합 규칙은 유지한다. 토스에서만 저장 입출력을 교체한다.
+const startAt = findOnce('function loadLocal() {', '웹 저장 시작');
+const accountAt = findOnce('// 계정 (선택)', '계정 절 머리');
+const endAt = findOnce('// ── 스테이지 선택 ─', '스테이지 선택 절 머리');
+if (!(startAt < accountAt && accountAt < endAt)) throw new Error('저장 절 위치를 확인해야 한다');
 
-const headAt = findOnce(ACCOUNT_HEAD, '계정 절 머리');
-// 배너 줄(`// ══…`)까지 거슬러 올라간다. 주석 한 덩어리를 통째로 가져가야 한다.
-const bannerAt = s.lastIndexOf('\n// ═', headAt);
-if (bannerAt < 0) throw new Error('계정 절의 배너 시작을 못 찾았다');
-const endAt = findOnce(ACCOUNT_END, '스테이지 선택 절 머리');
-if (endAt < bannerAt) throw new Error('계정 절이 스테이지 선택 절보다 뒤에 있다 — 표식이 어긋났다');
+const STUB = `// toss.js에서 토스 네이티브 저장소와 웹뷰를 함께 연결한다.
+const tossGame = {
+  key: SAVE_KEY, version: SAVE_VERSION, count: STAGES.length,
+  current: saveBundle, merge: mergeBundle,
+  apply(bundle) {
+    savedRun = null;
+    applyBundle(bundle);
+  },
+  save: null, onTap: null,
+};
+function persist() { return tossGame.save?.(); }
 
-const STUB = `
-// ═════════════════════════════════════════════════════════════
-// 계정 — 토스판에는 없다  (toss/sync.mjs 가 웹판의 「계정 (선택)」 절을 이걸로 갈았다)
-//
-// 미니앱은 구글 로그인을 못 쓴다. 토스 웹뷰 안에서 팝업이 안 열리고, 애초에 토스는
-// 익명 키로 사람을 가리므로 request.auth 가 없다. 그래서 Firebase SDK 를 아예 안
-// 싣는다 — 안 싣는 것이지 꺼 두는 것이 아니다. 심사에 나가는 번들에 구글 로그인
-// 코드가 섞여 들어가면 안 된다.
-//
-// **이름은 웹판과 똑같이 남긴다.** persist() 가 cloudSave 를, 스테이지 화면의
-// 그리기·탭 판정이 cloud·cloudLoading·cloudToggle 을 부른다. 지우면 그 자리에서
-// 널이 된다. CLOUD_UI 만 false 라서 로그인 줄이 아예 안 그려지고 안 눌린다.
-//
-// 세이브는 localStorage 그대로다(toss/toss.js 머리 주석에 근거).
-// ═════════════════════════════════════════════════════════════
 const CLOUD_UI = false;
 const cloud = { ready: false, user: null, busy: false, msg: '', ok: null };
 const cloudLoading = null;
 function cloudPreload() {}
-function cloudSave() {}
 function cloudToggle() {}
 
 `;
-s = s.slice(0, bannerAt + 1) + STUB.slice(1) + s.slice(endAt);
+s = s.slice(0, startAt) + STUB + s.slice(endAt);
+
+// SDK 모듈이 두 저장소를 확인하는 동안 첫 플레이를 시작하지 않는다.
+function replaceOnce(needle, replacement) {
+  findOnce(needle, needle);
+  s = s.replace(needle, () => replacement);
+}
+replaceOnce('applyBundle(loadLocal());', 'canvas.inert = true;');
+const tap = 'function stageTap(px, py) {';
+replaceOnce(tap, tap + '\n  if (tossGame.onTap?.(px, py)) return;');
+const title = 'ctx.fillText(`${r.i + 1}. ${r.def.name}`, r.x + 16, r.y + 12);';
+replaceOnce(title, title + `
+    if (cleared[r.i]) {
+      ctx.save();
+      ctx.fillStyle = '#7ee787';
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('클리어', r.x + r.w - 16, r.y + 14);
+      ctx.restore();
+    }`);
 
 // ── 2) manifest 링크 ─────────────────────────────────────────
 const MANIFEST = '<link rel="manifest" href="./manifest.webmanifest">\n';
@@ -174,11 +176,11 @@ for (const [needle, why] of [
   if (!s.includes(needle)) throw new Error(`토스판에서 ${why} 가 사라졌다 (${needle})`);
 }
 
-// 스텁이 다시 선언하는 이름이 웹판 쪽 쓰임과 어긋나면 토스판이 부팅에서
+// 토스에서 남긴 이름이 웹판 쪽 쓰임과 어긋나면 토스판이 부팅에서
 // ReferenceError 로 죽는다. 그런데 위 「있어야 한다」 목록만으로는 **스텁 자기 자신이
 // 그 이름을 갖고 있으니 통과**다. 그래서 쓰임의 **개수**를 본다 — 스텁 밖에서
 // 최소 셋(STAGE_TAIL_H · 로그인 줄 그리기 · stageTap)이 CLOUD_UI 를 봐야 한다.
-// (지금은 6 이다: 스텁의 선언 1 + 스텁 주석 1 + 바깥 4.)
+// (지금은 5 이상이다.)
 const uses = s.split('CLOUD_UI').length - 1;
 if (uses < 5) throw new Error(
   `CLOUD_UI 쓰임이 ${uses} 개뿐이다 — 웹판에서 이 이름이 바뀌었거나 로그인 줄의 가림이 풀렸다`);

@@ -1559,6 +1559,7 @@ const STAGES = [
     ],
   },
 
+  // 아래 설계 수치는 최초 출시 기준이다. 1.0.11부터 우물과 사다리는 짧은 길에 별도 보정을 적용한다.
   // ═══ 스무 판 뒤에 붙인 다섯 판 — ㉑~㉕ ═══════════════════════
   // **「판을 더 달라」는 요청으로 붙였다.** 다섯 다 `allowKinds` 가 없는 35덱 판이고
   // ⑳ 겹굽이 뒤 계단에 그대로 이어진다. 세이브 인덱스 때문에 **뒤에만 붙인다**
@@ -1665,6 +1666,8 @@ const STAGES = [
     // 유난히 빠듯하다. **그리디 눈금이 같아도 사람이 닿는 끝은 다르다** — ⑯⑰⑱ 이
     // 한 번 치른 값이다(§후반 성장률의 무릎).
     w: 11, h: 14, openRows: 8, unlockAt: [8, 17, 25], hpMult: 1.0, waves: 35,
+    // 왼쪽 아래 17칸 길은 보정 후 28칸 길과 비슷한 시간에 도착한다.
+    laneTuning: { 3: { hp: 0.5, speed: 0.6 } },
     lanes: [
       [P(3, -1), P(3, 11), P(0, 11), P(0, 13), P(10, 13), P(10, 14)],
       [P(7, -1), P(7, 11), P(0, 11), P(0, 13), P(10, 13), P(10, 14)],
@@ -1709,6 +1712,8 @@ const STAGES = [
     // waves 37 — 800판:  36 → p 0.459  **37 → 0.438**  38 → 0.432
     // 36 은 ⑳(0.459)과 같은 자리라 계단 여유가 안 남는다.
     w: 11, h: 14, openRows: 8, unlockAt: [9, 18, 27], hpMult: 1.0, waves: 37,
+    // 오른쪽 아래로 늦게 진입하는 19칸 길만 보정한다.
+    laneTuning: { 2: { hp: 0.5, speed: 0.85 } },
     lanes: [
       [P(3, -1), P(3, 3), P(8, 3), P(8, 6), P(3, 6), P(3, 9), P(8, 9), P(8, 11), P(10, 11), P(10, 13), P(0, 13), P(0, 14)],
       [P(8, -1), P(8, 3), P(3, 3), P(3, 6), P(8, 6), P(8, 9), P(3, 9), P(3, 11), P(10, 11), P(10, 13), P(0, 13), P(0, 14)],
@@ -6124,12 +6129,14 @@ let laneCursor = 0;
 
 function spawnEnemy(kind) {
   const d = ENEMY[kind];
-  const hp = d.hp * waveHp(state.wave) * STAGES[state.stage].hpMult;
+  const stage = STAGES[state.stage];
   const lane = lanes.length > 1 ? (laneCursor++ % lanes.length) : 0;
+  const tuning = stage.laneTuning?.[lane];
+  const hp = d.hp * waveHp(state.wave) * stage.hpMult * (tuning?.hp ?? 1);
   const start = lanes[lane].points[0];
   state.enemies.push({
     id: nextEnemyId++, kind, hp, maxHp: hp,
-    lane, dist: 0, x: start.x, y: start.y,
+    lane, speedMult: tuning?.speed ?? 1, dist: 0, x: start.x, y: start.y,
     // 이동 벡터와 지금 보고 있는 쪽. 아직 한 칸도 안 갔으니 기존 그림(down)이다.
     mvx: 0, mvy: 0, face: 'down',
     hitFlash: 0, dead: false,
@@ -6185,7 +6192,8 @@ function endWave() {
 }
 
 function enemySpeed(e) {
-  return BASE_SPEED * ENEMY[e.kind].speed * (1 - (e.slowAmt || 0));
+  // 길에 따른 기본 속도를 이동과 박격포 예측 조준에 함께 쓴다.
+  return BASE_SPEED * (e.speedMult ?? 1) * ENEMY[e.kind].speed * (1 - (e.slowAmt || 0));
 }
 
 function updateEnemies(dt) {

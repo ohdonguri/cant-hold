@@ -1556,6 +1556,7 @@ const STAGES = [
     ],
   },
 
+  // 아래 설계 수치는 최초 출시 기준이다. 1.0.11부터 우물과 사다리는 짧은 길에 별도 보정을 적용한다.
   // ═══ 스무 판 뒤에 붙인 다섯 판 — ㉑~㉕ ═══════════════════════
   // **「판을 더 달라」는 요청으로 붙였다.** 다섯 다 `allowKinds` 가 없는 35덱 판이고
   // ⑳ 겹굽이 뒤 계단에 그대로 이어진다. 세이브 인덱스 때문에 **뒤에만 붙인다**
@@ -1662,6 +1663,8 @@ const STAGES = [
     // 유난히 빠듯하다. **그리디 눈금이 같아도 사람이 닿는 끝은 다르다** — ⑯⑰⑱ 이
     // 한 번 치른 값이다(§후반 성장률의 무릎).
     w: 11, h: 14, openRows: 8, unlockAt: [8, 17, 25], hpMult: 1.0, waves: 35,
+    // 왼쪽 아래 17칸 길은 보정 후 28칸 길과 비슷한 시간에 도착한다.
+    laneTuning: { 3: { hp: 0.5, speed: 0.6 } },
     lanes: [
       [P(3, -1), P(3, 11), P(0, 11), P(0, 13), P(10, 13), P(10, 14)],
       [P(7, -1), P(7, 11), P(0, 11), P(0, 13), P(10, 13), P(10, 14)],
@@ -1706,6 +1709,8 @@ const STAGES = [
     // waves 37 — 800판:  36 → p 0.459  **37 → 0.438**  38 → 0.432
     // 36 은 ⑳(0.459)과 같은 자리라 계단 여유가 안 남는다.
     w: 11, h: 14, openRows: 8, unlockAt: [9, 18, 27], hpMult: 1.0, waves: 37,
+    // 오른쪽 아래로 늦게 진입하는 19칸 길만 보정한다.
+    laneTuning: { 2: { hp: 0.5, speed: 0.85 } },
     lanes: [
       [P(3, -1), P(3, 3), P(8, 3), P(8, 6), P(3, 6), P(3, 9), P(8, 9), P(8, 11), P(10, 11), P(10, 13), P(0, 13), P(0, 14)],
       [P(8, -1), P(8, 3), P(3, 3), P(3, 6), P(8, 6), P(8, 9), P(3, 9), P(3, 11), P(10, 11), P(10, 13), P(0, 13), P(0, 14)],
@@ -4674,46 +4679,22 @@ function mergeBundle(rawA, rawB) {
   };
 }
 
-function loadLocal() {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return null;
-    // 예전에는 해금 개수만 숫자로 넣었다
-    if (/^\d+$/.test(raw)) return { v: 0, unlocked: parseInt(raw, 10), best: [], run: null };
-    return JSON.parse(raw);
-  } catch { return null; }
-}
+// toss.js에서 토스 네이티브 저장소와 웹뷰를 함께 연결한다.
+const tossGame = {
+  key: SAVE_KEY, version: SAVE_VERSION, count: STAGES.length,
+  current: saveBundle, merge: mergeBundle,
+  apply(bundle) {
+    savedRun = null;
+    applyBundle(bundle);
+  },
+  save: null, onTap: null,
+};
+function persist() { return tossGame.save?.(); }
 
-function saveLocal() {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(saveBundle())); }
-  catch { /* 저장 못 해도 게임은 돈다 */ }
-}
-
-// 로컬은 항상, 클라우드는 로그인했을 때만. 클라우드가 실패해도 판은 계속된다.
-function persist() {
-  saveLocal();
-  if (typeof cloudSave === 'function') cloudSave();
-}
-
-// ═════════════════════════════════════════════════════════════
-// 계정 — 토스판에는 없다  (toss/sync.mjs 가 웹판의 「계정 (선택)」 절을 이걸로 갈았다)
-//
-// 미니앱은 구글 로그인을 못 쓴다. 토스 웹뷰 안에서 팝업이 안 열리고, 애초에 토스는
-// 익명 키로 사람을 가리므로 request.auth 가 없다. 그래서 Firebase SDK 를 아예 안
-// 싣는다 — 안 싣는 것이지 꺼 두는 것이 아니다. 심사에 나가는 번들에 구글 로그인
-// 코드가 섞여 들어가면 안 된다.
-//
-// **이름은 웹판과 똑같이 남긴다.** persist() 가 cloudSave 를, 스테이지 화면의
-// 그리기·탭 판정이 cloud·cloudLoading·cloudToggle 을 부른다. 지우면 그 자리에서
-// 널이 된다. CLOUD_UI 만 false 라서 로그인 줄이 아예 안 그려지고 안 눌린다.
-//
-// 세이브는 localStorage 그대로다(toss/toss.js 머리 주석에 근거).
-// ═════════════════════════════════════════════════════════════
 const CLOUD_UI = false;
 const cloud = { ready: false, user: null, busy: false, msg: '', ok: null };
 const cloudLoading = null;
 function cloudPreload() {}
-function cloudSave() {}
 function cloudToggle() {}
 
 // ── 스테이지 선택 ────────────────────────────────────────────
@@ -4886,6 +4867,14 @@ function drawStageSelect() {
     ctx.fillStyle = open ? '#e6edf3' : '#484f58';
     ctx.font = '700 16px system-ui, sans-serif';
     ctx.fillText(`${r.i + 1}. ${r.def.name}`, r.x + 16, r.y + 12);
+    if (cleared[r.i]) {
+      ctx.save();
+      ctx.fillStyle = '#7ee787';
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('클리어', r.x + r.w - 16, r.y + 14);
+      ctx.restore();
+    }
 
     ctx.fillStyle = open ? '#8b949e' : '#3d444d';
     fitText(open ? r.def.desc : '이전 스테이지를 깨야 열린다',
@@ -4999,6 +4988,7 @@ function resumeRun() {
 // 헤드리스가 탭 없이 이 경로를 밟을 수 있어야 해서 핸들러에 로직을 안 남긴다 —
 // 2x2 자리 고르기(mergePlaceSelect 등)와 같은 규칙이다.
 function stageTap(px, py) {
+  if (tossGame.onTap?.(px, py)) return;
   const inside = r => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
   const m = stageListMetrics();
   // **목록 칸 안을 눌렀을 때만 카드를 본다.** 잘려서 이어하기 줄 뒤에 숨은 카드가
@@ -5957,12 +5947,14 @@ let laneCursor = 0;
 
 function spawnEnemy(kind) {
   const d = ENEMY[kind];
-  const hp = d.hp * waveHp(state.wave) * STAGES[state.stage].hpMult;
+  const stage = STAGES[state.stage];
   const lane = lanes.length > 1 ? (laneCursor++ % lanes.length) : 0;
+  const tuning = stage.laneTuning?.[lane];
+  const hp = d.hp * waveHp(state.wave) * stage.hpMult * (tuning?.hp ?? 1);
   const start = lanes[lane].points[0];
   state.enemies.push({
     id: nextEnemyId++, kind, hp, maxHp: hp,
-    lane, dist: 0, x: start.x, y: start.y,
+    lane, speedMult: tuning?.speed ?? 1, dist: 0, x: start.x, y: start.y,
     // 이동 벡터와 지금 보고 있는 쪽. 아직 한 칸도 안 갔으니 기존 그림(down)이다.
     mvx: 0, mvy: 0, face: 'down',
     hitFlash: 0, dead: false,
@@ -6018,7 +6010,8 @@ function endWave() {
 }
 
 function enemySpeed(e) {
-  return BASE_SPEED * ENEMY[e.kind].speed * (1 - (e.slowAmt || 0));
+  // 길에 따른 기본 속도를 이동과 박격포 예측 조준에 함께 쓴다.
+  return BASE_SPEED * (e.speedMult ?? 1) * ENEMY[e.kind].speed * (1 - (e.slowAmt || 0));
 }
 
 function updateEnemies(dt) {
@@ -8976,7 +8969,7 @@ window.addEventListener('pagehide', bgmStop);
 window.addEventListener('pageshow', reviveView);
 window.addEventListener('focus', reviveView);
 
-applyBundle(loadLocal());
+canvas.inert = true;
 loadStage(0);
 
 // 로그인 SDK 는 화면이 뜬 뒤 한가할 때 미리 받는다. 그래야 버튼을 눌렀을 때
@@ -9042,7 +9035,7 @@ rafId = requestAnimationFrame(frame);
   <!-- 빌드 도장. **웹판에서는 비어 있고** 토스판 sync.mjs 만 채운다. 기기에는
        콘솔이 없어서, QR 로 켠 판이 방금 올린 것인지 예전 것인지 화면에서 가릴
        방법이 없으면 테스트가 성립이 안 된다(toss.js 의 AD_DEBUG 와 같은 사정). -->
-  <p class="ebVer">v1.0.9</p>
+  <p class="ebVer">v1.0.11</p>
 </div>
 <style>
   #ebIntro {

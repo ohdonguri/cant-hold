@@ -1,0 +1,48 @@
+.progress-panel, .progress-notice {
+  border: 1px solid #3f536a;
+  border-radius: 18px;
+  background: #101923;
+  color: #edf3fc;
+  font: 14px/1.5 system-ui, sans-serif;
+  word-break: keep-all;
+  box-shadow: 0 18px 54px #0008;
+}
+.progress-panel {
+  box-sizing: border-box;
+  width: min(390px, calc(100% - 26px));
+  max-height: calc(100dvh - var(--game-top, 24px) - var(--game-bottom, 0px) - 32px);
+  inset: var(--game-top, 24px) 0 var(--game-bottom, 0px);
+  margin: auto;
+  padding: 18px;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.progress-panel::backdrop { background: #03070deb; }
+.progress-panel * { box-sizing: border-box; }
+.progress-panel header, .progress-panel .id-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.progress-panel h2 { font-size: 20px; margin: 0; }
+.progress-panel p { margin: 10px 0; color: #b9c8d9; }
+.progress-panel label { display: block; font-size: 13px; color: #b5d9ff; margin: 14px 0 6px; }
+.progress-panel input, .progress-panel textarea {
+  display: block; width: 100%; min-width: 0; padding: 10px;
+  color: #e8f2fd; background: #090f17; border: 1px solid #40516a; border-radius: 8px;
+  font: 16px/1.35 ui-monospace, monospace; resize: none; touch-action: auto; user-select: text;
+}
+.progress-panel button {
+  padding: 0 13px; min-height: 42px; flex-shrink: 0; border: 1px solid #43566c;
+  border-radius: 9px; color: #d8eaff; background: #1b2b3d; font-weight: 600; touch-action: manipulation;
+}
+.progress-panel button:disabled { opacity: .55; }
+.progress-panel .confirm { width: 100%; background: #ffda75; color: #181710; border: none; min-height: 46px; font-size: 15px; }
+.progress-panel [role=status] { color: #8ce5a0; }
+.progress-panel .error { color: #ffad9c; }
+.progress-notice {
+  position: fixed; z-index: 60; pointer-events: none; text-align: center;
+  left: 14px; right: 14px; bottom: calc(var(--game-bottom, 0px) + 14px); padding: 12px;
+}
+@media (max-width: 345px), (max-height: 640px) {
+  .progress-panel { padding: 12px; font-size: 13px; }
+  .progress-panel label { margin: 8px 0 4px; }
+  .progress-panel p { margin: 6px 0; }
+  .progress-panel textarea { height: 68px; }
+}
