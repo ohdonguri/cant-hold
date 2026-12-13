@@ -31,7 +31,7 @@ function setup() {
   return { c, run, nodes, actx };
 }
 
-test('all 20 stages map to seven themes, with three arrangements and distinct scores', () => {
+test('all stages map to seven themes, with three arrangements and distinct scores', () => {
   const { run } = setup();
   assert.equal(run('new Set(STAGES.map((_, i) => bgmProfile(i).family)).size'), 7);
   assert.equal(run('new Set(STAGES.map((_, i) => bgmProfile(i).variant)).size'), 3);
