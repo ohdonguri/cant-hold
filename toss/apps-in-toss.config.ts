@@ -27,7 +27,7 @@ export default defineConfig({
   },
 
   // 카메라·위치·연락처 같은 네이티브 권한을 안 쓴다. 이 게임은 리더보드도 로그인도
-  // 없고 진행도는 기기 안(localStorage)에만 남는다.
+  // 없고 진행도는 웹뷰와 토스 기기 저장소에 남는다.
   permissions: [],
 
   outdir: 'dist',

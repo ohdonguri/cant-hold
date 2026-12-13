@@ -4674,46 +4674,22 @@ function mergeBundle(rawA, rawB) {
   };
 }
 
-function loadLocal() {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return null;
-    // 예전에는 해금 개수만 숫자로 넣었다
-    if (/^\d+$/.test(raw)) return { v: 0, unlocked: parseInt(raw, 10), best: [], run: null };
-    return JSON.parse(raw);
-  } catch { return null; }
-}
+// toss.js에서 토스 네이티브 저장소와 웹뷰를 함께 연결한다.
+const tossGame = {
+  key: SAVE_KEY, version: SAVE_VERSION, count: STAGES.length,
+  current: saveBundle, merge: mergeBundle,
+  apply(bundle) {
+    savedRun = null;
+    applyBundle(bundle);
+  },
+  save: null, onTap: null,
+};
+function persist() { return tossGame.save?.(); }
 
-function saveLocal() {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(saveBundle())); }
-  catch { /* 저장 못 해도 게임은 돈다 */ }
-}
-
-// 로컬은 항상, 클라우드는 로그인했을 때만. 클라우드가 실패해도 판은 계속된다.
-function persist() {
-  saveLocal();
-  if (typeof cloudSave === 'function') cloudSave();
-}
-
-// ═════════════════════════════════════════════════════════════
-// 계정 — 토스판에는 없다  (toss/sync.mjs 가 웹판의 「계정 (선택)」 절을 이걸로 갈았다)
-//
-// 미니앱은 구글 로그인을 못 쓴다. 토스 웹뷰 안에서 팝업이 안 열리고, 애초에 토스는
-// 익명 키로 사람을 가리므로 request.auth 가 없다. 그래서 Firebase SDK 를 아예 안
-// 싣는다 — 안 싣는 것이지 꺼 두는 것이 아니다. 심사에 나가는 번들에 구글 로그인
-// 코드가 섞여 들어가면 안 된다.
-//
-// **이름은 웹판과 똑같이 남긴다.** persist() 가 cloudSave 를, 스테이지 화면의
-// 그리기·탭 판정이 cloud·cloudLoading·cloudToggle 을 부른다. 지우면 그 자리에서
-// 널이 된다. CLOUD_UI 만 false 라서 로그인 줄이 아예 안 그려지고 안 눌린다.
-//
-// 세이브는 localStorage 그대로다(toss/toss.js 머리 주석에 근거).
-// ═════════════════════════════════════════════════════════════
 const CLOUD_UI = false;
 const cloud = { ready: false, user: null, busy: false, msg: '', ok: null };
 const cloudLoading = null;
 function cloudPreload() {}
-function cloudSave() {}
 function cloudToggle() {}
 
 // ── 스테이지 선택 ────────────────────────────────────────────
@@ -4886,6 +4862,14 @@ function drawStageSelect() {
     ctx.fillStyle = open ? '#e6edf3' : '#484f58';
     ctx.font = '700 16px system-ui, sans-serif';
     ctx.fillText(`${r.i + 1}. ${r.def.name}`, r.x + 16, r.y + 12);
+    if (cleared[r.i]) {
+      ctx.save();
+      ctx.fillStyle = '#7ee787';
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('클리어', r.x + r.w - 16, r.y + 14);
+      ctx.restore();
+    }
 
     ctx.fillStyle = open ? '#8b949e' : '#3d444d';
     fitText(open ? r.def.desc : '이전 스테이지를 깨야 열린다',
@@ -4999,6 +4983,7 @@ function resumeRun() {
 // 헤드리스가 탭 없이 이 경로를 밟을 수 있어야 해서 핸들러에 로직을 안 남긴다 —
 // 2x2 자리 고르기(mergePlaceSelect 등)와 같은 규칙이다.
 function stageTap(px, py) {
+  if (tossGame.onTap?.(px, py)) return;
   const inside = r => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
   const m = stageListMetrics();
   // **목록 칸 안을 눌렀을 때만 카드를 본다.** 잘려서 이어하기 줄 뒤에 숨은 카드가
@@ -8976,7 +8961,7 @@ window.addEventListener('pagehide', bgmStop);
 window.addEventListener('pageshow', reviveView);
 window.addEventListener('focus', reviveView);
 
-applyBundle(loadLocal());
+canvas.inert = true;
 loadStage(0);
 
 // 로그인 SDK 는 화면이 뜬 뒤 한가할 때 미리 받는다. 그래야 버튼을 눌렀을 때
@@ -9042,7 +9027,7 @@ rafId = requestAnimationFrame(frame);
   <!-- 빌드 도장. **웹판에서는 비어 있고** 토스판 sync.mjs 만 채운다. 기기에는
        콘솔이 없어서, QR 로 켠 판이 방금 올린 것인지 예전 것인지 화면에서 가릴
        방법이 없으면 테스트가 성립이 안 된다(toss.js 의 AD_DEBUG 와 같은 사정). -->
-  <p class="ebVer">v1.0.9</p>
+  <p class="ebVer">v1.0.10</p>
 </div>
 <style>
   #ebIntro {
