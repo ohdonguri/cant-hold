@@ -20,7 +20,13 @@
     touch-action: none;
     font-family: system-ui, -apple-system, sans-serif;
   }
-  canvas { display: block; width: 100%; height: 100%; }
+  canvas { display:block; width:100%; height:100%; }
+  body { display:flow-root; background:#0c1923; }
+  #c { touch-action:none; }
+  @media(min-width:527px) {
+    body { background:linear-gradient(#0c192388,#071621bf),var(--citadel, none) center / cover; image-rendering:pixelated; }
+    #c { image-rendering:auto; box-shadow:0 0 65px #040e19d9; border-radius:16px 16px 0 0; }
+  }
   html.guide-open, body.guide-open { touch-action: pan-y; }
   .tower-guide { --tower-accent:#79c0ff; box-sizing:border-box; width:min(620px,calc(100% - 20px)); height:min(860px,calc(100dvh - var(--game-top,24px) - var(--game-bottom,0px) - 36px)); max-height:calc(100dvh - var(--game-top,24px) - var(--game-bottom,0px) - 36px); inset:var(--game-top,24px) 0 var(--game-bottom,0px); margin:auto; padding:0; border:1px solid #40516a; border-radius:18px; background:#101722; color:#edf3fc; box-shadow:0 24px 90px #0009; }
   .tower-guide[open] { display:flex; flex-direction:column; }
@@ -1837,8 +1843,10 @@ function laneCells(points) {
 }
 
 function loadStage(index) {
+  quickKind=null; lastBreach=null; coverageCache.clear();
   const def = STAGES[Math.max(0, Math.min(STAGES.length - 1, index))];
   state.stage = STAGES.indexOf(def);
+  loadTerrain(terrainFamily(stageTheme().motif));
 
   CFG.BOARD_W = def.w;
   CFG.BOARD_H = def.h;
@@ -2180,6 +2188,9 @@ function cycleSpeed() {
 // (입력은 pointerdown 첫 줄에서 통째로 먹고 화면만 되살린다).
 // 겸사겸사 이 화면이 이 게임의 유일한 설명서다 — drawPause 참고.
 function togglePause() {
+  quickKind=null;
+  pauseTab=0;
+  scoutWave=Math.min(CFG.WAVE_MAX,Math.max(1,state.wave+(state.phase==='build'?1:0)));
   state.paused = !state.paused;
   // 토글 자리는 drawPause 가 매 프레임 다시 세운다. 여기서 비워 두지 않으면
   // 지난번 정지 화면의 자리가 아직 안 그려진 첫 프레임에 그대로 먹힌다.
@@ -2330,6 +2341,8 @@ function summon(kind, atX, atY) {
     streak: 0, lastTarget: null, arcKills: 0,
   };
   state.towers.push(t);
+  t.placedAt=frameNow;
+  sfx(t.star>1?'merge':'place');
 }
 
 // ── 합성 ────────────────────────────────────────────────────
@@ -2441,6 +2454,8 @@ function mergeTowers(a, b, at) {
     streak: 0, lastTarget: null, arcKills: 0,
   };
   state.towers.push(t);
+  t.placedAt=frameNow;
+  sfx(t.star>1?'merge':'place');
   markTuteMerged();   // 드래그 합성을 해냈으니 안내를 끈다
 
   // 물려받을 분기가 서로 다르면 묻는다. 예전에는 끌어당긴 쪽이 조용히 이겼는데,
@@ -2544,6 +2559,7 @@ function mergePlaceState() {
 const choiceQueue = [];
 
 function pushChoice(c) {
+  quickKind=null;
   choiceQueue.push(c);
   if (!state.choice) pumpChoices();
 }
@@ -2713,17 +2729,14 @@ function lifeHearts(life, maximum = CFG.START_LIFE) {
 // 긴 설명은 네이티브 스크롤/포커스가 있는 dialog에 표시한다. 게임 상태에는 저장하지 않는다.
 let towerGuideOpen = false, towerGuideDialog = null, guideWasPaused = false;
 let guideEntryRect = null;
-function drawGuideButton(y = 36) {
-  const r = { x: view.w - 106, y, w: 90, h: 36 };
-  guideEntryRect = r;
-  ctx.save();
-  ctx.fillStyle = '#1c293a'; ctx.strokeStyle = '#516785'; ctx.lineWidth = 1;
-  roundRect(r.x, r.y, r.w, r.h, 9); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#dbeaff'; ctx.font = '600 13px system-ui, sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('타워 도감', r.x + r.w / 2, r.y + r.h / 2);
-  ctx.restore();
+function drawGuideButton(y=13) {
+  const r={x:view.w-96,y,w:82,h:40};
+  guideEntryRect=r;
+  slab(r.x,r.y,r.w,r.h,'#0b2030ed','#7b9499',10);
+  badgeIcon('book',r.x+16,y+20,ink.gold);
+  label('타워 도감',r.x+29,y+20,12,ink.bright,700);
 }
+
 function guideNode(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -3351,7 +3364,7 @@ for (const key of Object.keys(ENEMY)) SPR_ASSET_PATH[key] = `assets/sprites/enem
 // ── 방향별 그림 ───────────────────────────────────────────────
 // 몹은 걸어가는 쪽을, 포탑은 쏘는 쪽을 본다. 방향 그림은 **아직 한 장도 없고**
 // 디자이너가 한 장씩 넘긴다(docs/sprite-request.md). 그래서 여기 있는 것은 전부
-// 「없으면 무엇으로 대신하나」의 표다 — 파일을 떨어뜨리는 것만으로 그 방향이 산다.
+// 「없으면 무엇으로 대신하나」의 표다. 새 파일은 웹과 토스 빌드에서 목록에 들어간다.
 //
 // **[#93] 처음에는 기존 그림을 절대 안 뒤집었다.** 「방향 그림이 하나도 없어도
 // 지금과 똑같이 그려진다」를 그 PR 의 근거로 삼아서다 — 그림이 오기 전에 화면을
@@ -3433,20 +3446,32 @@ function loadAsset(id, path) {
   image.src = path;
   spriteAssets.set(id, image);
 }
+// 캔버스와 인트로가 동일한 상대 경로를 사용한다. 토스와 웹의 설치 경로가 다르다.
+const citadelPath = 'assets/terrain/citadel.png';
+document.documentElement?.style?.setProperty('--citadel', 'url("' + citadelPath + '")');
+loadAsset('citadel', citadelPath);
 for (const [key, path] of Object.entries(SPR_ASSET_PATH)) loadAsset(key, path);
-loadAsset('terrain-grassland', 'assets/terrain/grassland.png');
-loadAsset('terrain-road', 'assets/terrain/earth-road.png');
-loadAsset('terrain-canyon', 'assets/terrain/canyon.png');
-loadAsset('terrain-wetland', 'assets/terrain/wetland.png');
-loadAsset('terrain-alpine', 'assets/terrain/alpine.png');
-loadAsset('terrain-ruins', 'assets/terrain/ruins.png');
-loadAsset('terrain-fortress', 'assets/terrain/fortress.png');
-loadAsset('terrain-wasteland', 'assets/terrain/wasteland.png');
-// 방향 그림을 **기존 그림 뒤에** 건다. 지금은 전부 404 로 떨어지고(아직 한 장도
-// 없다) 그때는 facingAsset 이 기존 그림으로 돌아가므로 화면이 안 바뀐다. 순서가
-// 중요하다 — 브라우저는 만든 순서대로 요청을 걸므로 실제로 있는 15장이 먼저 간다.
-for (const key of KIND_KEYS)
-  for (const d of TOWER_DIR_FILES) loadAsset(key + '-' + d, dirPath(key, d));
+// 지형 원본은 약 3 MB씩이다. 스테이지에 진입할 때 필요한 계열만 가져온다.
+const terrainFiles = {
+  grassland:'assets/terrain/grassland.png', canyon:'assets/terrain/canyon.png',
+  wetland:'assets/terrain/wetland.png', alpine:'assets/terrain/alpine.png',
+  ruins:'assets/terrain/ruins.png', fortress:'assets/terrain/fortress.png',
+  wasteland:'assets/terrain/wasteland.png', road:'assets/terrain/earth-road.png',
+};
+function loadTerrain(family) {
+  for(const key of ['road',family]) {
+    if(terrainFiles[key] && !spriteAssets.has('terrain-'+key)) loadAsset('terrain-'+key,terrainFiles[key]);
+  }
+}
+// 두 빌드가 assets/sprites/towers 폴더에서 실제로 존재하는 방향만 채운다.
+const towerArtFiles = [];
+function loadTowerArt(files) {
+  for(const k of KIND_KEYS) for(const d of TOWER_DIR_FILES) {
+    if(files.includes(k+'-'+d+'.png')) loadAsset(k+'-'+d,dirPath(k,d));
+  }
+}
+loadTowerArt(towerArtFiles);
+
 for (const key of Object.keys(ENEMY))
   for (const d of ENEMY_DIR_FILES) loadAsset(key + '-' + d, dirPath(key, d));
 
@@ -4295,7 +4320,10 @@ function resize() {
   // (toss/toss.js §위쪽 조작 자리). 기기 안전영역과는 **더한다** — 그 버튼들은
   // 상태표시줄 아래에 따로 얹히는 것이라 겹치지 않는다.
   view.top = Math.max(safeInsetTop(), TOP_GAP_MIN) + (window.__topReserve || 0);
-  view.w = window.innerWidth;
+  view.w = Math.min(window.innerWidth, 526);
+  view.left = Math.floor((window.innerWidth-view.w)/2);
+  canvas.style.width = view.w+'px';
+  canvas.style.marginLeft = view.left+'px';
   view.h = window.innerHeight - reserve - view.top;
   // DOM 도감도 캔버스와 같은 안전영역을 쓴다. 토스 X·더보기와 배너를 피하고,
   // 도감이 열린 중에도 resize/토스 예약 영역 변경을 즉시 반영한다.
@@ -4889,274 +4917,240 @@ async function cloudToggle() {
 }
 
 // ── 스테이지 선택 ────────────────────────────────────────────
-
-// 카드 목록 **아래**에 붙는 두 줄. 여기 한 곳에서만 값을 잡는다 — 아래
-// `stageCardRects` 가 「카드를 접을지」를 정하려면 꼬리가 실제로 몇 px 인지를 알아야
-// 하는데, 그 숫자를 거기 베껴 두면 이어하기 줄 높이를 고쳤을 때 **접는 판단만 옛
-// 값을 지키며** 조용히 틀린다.
-const RESUME_GAP = 14, RESUME_H = 52, CLOUD_GAP = 10, CLOUD_H = 42;
-// 로그인 줄이 없는 판(토스판)에서는 그 자리를 빼야 꼬리가 실제 높이로 잡힌다.
-// 안 빼면 목록 아래에 52px 짜리 빈 구멍이 남는다.
-// 상태 문구(버튼 아래 6px + 글자 14px)와 바닥 여백까지 확보한다.
-const CLOUD_STATUS_H = 28;
-const STAGE_TAIL_H = RESUME_GAP + RESUME_H + (CLOUD_UI ? CLOUD_GAP + CLOUD_H + CLOUD_STATUS_H : 0);
-
-// 카드 높이 하한이 **둘**인 이유는 카드 안의 줄 수가 둘이기 때문이다.
-//   `full`     제목(y+12) · 설명(y+36) · 셋째 줄(y+58 · 11px) → 내용 바닥 69 + 여백 3
-//   `compact`  셋째 줄을 접는다 → 설명 바닥 48 + 여백 3
-// 하한이 없으면 카드가 판 수로 나뉘어 무한정 줄고 글자가 카드 밖으로 나간다
-// (판이 다섯 장이 되며 375x667 이 처음 걸렸다 — 67.4 가 나와 난이도 점이 밖에 그려졌다).
-const STAGE_CARD_MIN = { full: 72, compact: 51 };
-
-// 목록 스크롤 오프셋(px). 모듈 전역인 이유는 `laneCursor` 와 같다 — 판 상태가
-// 아니라 화면 상태라 스냅샷·세이브에 안 들어간다. 화면이 돌아가거나 판이 늘면
-// 상한이 바뀌므로 **읽을 때마다 다시 조인다**(`stageListMetrics`).
-let stageScroll = 0;
-
-// 목록의 치수를 한 곳에서 잡는다. `stageCardRects`·`resumeRect`·그리기·탭 판정이
-// 전부 이 값을 쓴다 — 넷이 각자 계산하면 「접혔는가」와 「어디까지 보이는가」가
-// 갈린다(이 파일이 이미 겪은 실패라 위 RESUME_GAP 주석이 그 얘기다).
-function stageListMetrics() {
-  const pad = 16, top = 132, gap = 12;
-  const n = STAGES.length;
-  // 하한에 걸린 카드는 더 안 줄므로 **그 아래가 통째로 화면 밖으로 밀려난다.**
-  // 다섯 장은 658px(iPhone SE 가로 375 의 세로 가용분)에서 꼬리 바닥이 정확히 658 로
-  // 여유가 0 이었고, 여섯 장이 되면 그대로 **742 로 84px 넘친다.**
-  //
-  //   장수  하한 full 로 깔았을 때 꼬리 바닥(658px 기준)
-  //     5      658   ← 여유 0
-  //     6      742   ← 84px 넘침
-  //
-  // **셋째 줄을 접는 쪽을 골랐다.** 후보는 셋이었다.
-  //   · 헤더(top 132)를 줄인다 — 최대 32px 이라 84px 을 못 만든다. 혼자서는 안 된다
-  //   · 목록을 스크롤시킨다 — 84px 을 확실히 만들지만 이어하기·로그인 줄이 스크롤
-  //     안으로 들어가거나 밖에 떠야 하고, 그 둘의 좌표를 카드 목록에서 따는 지금
-  //     구조(resumeRect)가 통째로 바뀐다. 판 하나 붙이자고 낼 값이 아니다
-  //   · **셋째 줄을 접는다(채택)** — 카드당 20px 씩 여섯 장이면 120px 이라 84 를 덮고,
-  //     잃는 정보가 가장 적다. 접히는 것은 `●●●○○○ 웨이브 30 갈래 2` 인데 계단에서
-  //     몇 번째인지는 **카드 번호(「6. 」)가 이미 말하고 있다.** 설명 줄은 못 접는다 —
-  //     잠긴 카드에서 그 줄이 「이전 스테이지를 깨야 열린다」라 유일한 안내다
-  //
-  // **접는 조건은 「하한 full 로 깔면 꼬리가 화면 밖인가」다.** 「화면이 몇 px 이하」가
-  // 아니다 — 판 수·꼬리 높이가 바뀌면 그 경계도 같이 움직여야 하고, 무엇보다 **지금
-  // 들어가는 화면에서는 한 줄도 안 뺏는다**(다섯 장 · 658px 은 여유가 0 이라 여전히
-  // 세 줄로 들어간다. 이 커밋이 기존 레이아웃을 1px 도 안 건드린 근거가 이것이다).
-  //
-  // **판이 일곱이 되면 여기서 또 막힌다**(실측 · 접은 뒤 · 390 폭):
-  //   장수  844px          742px          700px          667px          658px
-  //     6   83.7 세줄 812  72.0 세줄 742  59.7 접힘 668  54.2 접힘 635  52.7 접힘 626
-  //     7   72.0 세줄 826  55.4 접힘 710  51.0 접힘 679  **12px 넘침**  **21px 넘침**
-  //     8   59.8 접힘 812  51.0 접힘 742  **42px 넘침**  **75px 넘침**  **84px 넘침**
-  // (숫자는 카드 높이와 로그인 줄 바닥이다. 일곱 장부터는 하한 51 에 걸려 더 안 준다.)
-  //
-  // 즉 **접기로 번 것은 판 하나치다.** 일곱 장이 되는 날 667·658 이 다시 걸리고,
-  // 그때는 위 후보 중 남은 둘(스크롤 · 헤더 축소)을 써야 한다 — 접기로 또 도망갈
-  // 곳이 없다. 여덟 장은 700px 도 못 버틴다.
-  //
-  // ── [2026-08 #50] **그날이 왔다. 스크롤을 골랐다.** ────────────────────────
-  // 판이 아홉이 되면서 접기가 소진됐다. 실측(접은 뒤 · 390 폭 · 하한 51 에 눌림):
-  //   장수  844px            742px            700px            667px            658px
-  //     9   51.8 접힘 812    51.0 **63넘침**  51.0 **105넘침** 51.0 **138넘침** 51.0 **147넘침**
-  //    10   51.0 **24넘침**  126넘침          168넘침          201넘침          210넘침
-  //    12   150넘침          252넘침          294넘침          327넘침          336넘침
-  //
-  // **남은 둘 중 헤더 축소는 혼자 못 만든다.** 147px 을 만들려면 헤더(132 → 96 으로
-  // 36) · 카드 간격(12 → 8 로 32) · 꼬리 높이(118 → 102 로 16)를 **전부** 짜내도
-  // 84 다. 63 이 모자라고, 그렇게 조인 레이아웃은 열 장에서 다시 210 을 만난다.
-  //
-  // **네 번째 밀도(설명 줄까지 접기)도 안 고른다.** 제목과 설명을 한 줄에 합치면
-  // 하한이 34 쯤 되어 658 을 6px 여유로 통과하는데, 그건 **또 판 하나치**다
-  // (열 장에서 다시 막힌다). 위 표가 「접기로 번 것은 판 하나치」를 이미 적어 뒀고,
-  // 같은 거래를 한 번 더 하는 것은 이 주석을 두 번 쓰는 일이다.
-  //
-  // **스크롤은 판 수와 무관하다.** 그리고 이 파일이 걱정하던 대가가 실제로는
-  // 이득이었다 — 「이어하기·로그인의 좌표를 카드 목록에서 딴다」는 결합이 스크롤을
-  // 넣으면서 **사라진다.** 꼬리는 이제 화면 바닥에 붙고(아래 `tailTop`), 카드는
-  // 그 위 칸 안에서만 움직인다. 두 덩어리가 서로를 안 본다.
-  //
-  // **접기를 먼저, 스크롤을 나중에 쓴다.** 순서를 뒤집어 늘 세 줄로 깔고 스크롤만
-  // 쓰는 안도 있었는데, 그러면 지금 스크롤 없이 들어가는 화면까지 전부 스크롤이
-  // 생긴다. 스크롤은 **접어도 안 들어갈 때만** 나오는 마지막 수단이다.
-  const fit = (min) => Math.max(min, Math.min(88, (view.h - top - 150 - (n - 1) * gap) / n));
-  const full = fit(STAGE_CARD_MIN.full);
-  const contentOf = (h) => n * h + (n - 1) * gap;
-  const compact = top + contentOf(full) + STAGE_TAIL_H > view.h;
-  const h = compact ? fit(STAGE_CARD_MIN.compact) : full;
-  const content = contentOf(h);
-
-  // **꼬리는 목록을 따라가되 바닥에서 멈춘다.** 목록이 짧으면 예전 그대로 카드
-  // 바로 아래에 붙고(그래서 지금 들어가는 화면은 1px 도 안 움직인다), 넘치기
-  // 시작하면 바닥에 고정되고 그 위가 스크롤 칸이 된다.
-  //
-  // **바닥 여백을 안 준다.** 12px 을 줘 봤는데 그 순간 여섯 장 742px 이 「꼬리
-  // 바닥 742(여유 0)」에서 「스크롤 12」로 넘어갔다 — 지금 스크롤 없이 들어가는
-  // 화면에 스크롤을 새로 만드는 것이라 이 절의 규칙을 어긴다. 여유 0 으로 붙는
-  // 것은 다섯 장 658px 이 이미 출시된 모양이라 전례도 있다. 홈 인디케이터와
-  // 겹치는 문제는 이 화면만의 것이 아니므로(덱 시작 버튼도 `view.h - 74` 다)
-  // 여기서 혼자 답할 자리가 아니다.
-  const tailTop = Math.min(top + content, view.h - STAGE_TAIL_H);
-  const viewH = tailTop - top;
-  const maxScroll = Math.max(0, content - viewH);
-  // 화면이 돌아가거나 판이 늘면 상한이 바뀐다. 읽을 때마다 조인다.
-  stageScroll = Math.max(0, Math.min(stageScroll, maxScroll));
-  return { pad, top, gap, n, h, compact, content, tailTop, viewH, maxScroll, scroll: stageScroll };
+// 모든 버튼은 그릴 때와 입력을 처리할 때 같은 좌표를 쓴다.
+const ink = { base:'#0c1923', panel:'#172c38', rim:'#324957', bright:'#fff5db',
+  soft:'#b7cad1', quiet:'#8ca6b5', gold:'#ffd175', mint:'#78e6c2' };
+const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false;
+const inBox = (r,x,y) => !!r && x>=r.x && y>=r.y && x<r.x+r.w && y<r.y+r.h;
+const num2 = n => String(n).padStart(2,'0');
+function label(str,x,y,size,color,weight=600,align='left',width) {
+  ctx.save();
+  ctx.font = weight + ' ' + size + 'px system-ui, sans-serif';
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  if (width) ctx.fillText(str,x,y,width);
+  else ctx.fillText(str,x,y);
+  ctx.restore();
+}
+function gradient(x,y,w,h,colors) {
+  const g = ctx.createLinearGradient(x,y,x+w,y+h);
+  if (!g) return colors[0];
+  colors.forEach((c,i)=>g.addColorStop(i/(colors.length-1),c));
+  return g;
+}
+function slab(x,y,w,h,fill,rim,r=10) {
+  ctx.fillStyle = fill;
+  roundRect(x,y,w,h,Math.min(r,h/2,w/2));
+  ctx.fill();
+  if (rim) { ctx.lineWidth=1; ctx.strokeStyle=rim; ctx.stroke(); }
+}
+function diamond(x,y,s,c) {
+  ctx.beginPath(); ctx.moveTo(x,y-s); ctx.lineTo(x+s,y);
+  ctx.lineTo(x,y+s); ctx.lineTo(x-s,y); ctx.closePath();
+  ctx.fillStyle=c; ctx.fill();
+}
+function badgeIcon(name,x,y,color) {
+  ctx.save();
+  ctx.lineWidth=2; ctx.strokeStyle=color; ctx.lineCap='round'; ctx.lineJoin='round';
+  const path = points => {
+    ctx.beginPath();
+    points.forEach(([dx,dy],i)=>i?ctx.lineTo(x+dx,y+dy):ctx.moveTo(x+dx,y+dy));
+    ctx.stroke();
+  };
+  if (name==='lock') {
+    path([[-4,0],[-4,-5],[-2,-7],[2,-7],[4,-5],[4,0]]);
+    slab(x-6,y-1,12,9,color,null,2);
+    ctx.fillStyle=ink.base; ctx.fillRect(x-1,y+2,2,3);
+  } else if (name==='check') path([[-5,0],[-1,4],[6,-4]]);
+  else if (name==='book') {
+    ctx.lineWidth=1.5;
+    for (const d of [-7,7]) path([[0,-4],[d*.55,-6],[d,-6],[d,5],[d*.55,5],[0,7],[0,-4]]);
+  } else path([[-2,-5],[3,0],[-2,5]]);
+  ctx.restore();
+}
+function command(r,text,mode='plain',size=15) {
+  const main=mode==='gold', off=mode==='off';
+  const {x,y,w,h}=r;
+  const colors=main?['#ffe29a','#fac05b']:mode==='jade'?['#25534d','#17423f']:['#263c48','#192e3c'];
+  slab(x,y+3,w,h,main?'#95582b':'#08121b',null,11);
+  slab(x,y,w,h,off?'#172934':gradient(x,y,0,h,colors),
+    main?'#fff2b6':mode==='jade'?ink.mint:off?'#283d47':'#435965',11);
+  if (main) {
+    diamond(x+16,y+h/2,3,'#986122'); diamond(x+w-16,y+h/2,3,'#986122');
+  }
+  label(text,x+w/2,y+h/2,size,main?'#392512':off?ink.quiet:mode==='jade'?ink.mint:ink.bright,750,'center',w-(main?48:12));
 }
 
+// 성채와 움직이는 불빛. 전투 난수와 독립적이다.
+function panorama(x,y,w,h) {
+  const img=spriteAssets.get('citadel');
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x,y,w,h); ctx.clip();
+  ctx.fillStyle=ink.panel; ctx.fillRect(x,y,w,h);
+  if (img?.complete && img.naturalWidth) {
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(img,x,y,w,Math.max(h,w*.44));
+  }
+  ctx.fillStyle=gradient(x,y,w*.66,0,['#071527ee','#0a1e30bb','#10273500']);
+  ctx.fillRect(x,y,w,h);
+  ctx.fillStyle=gradient(x,y+h*.5,0,h*.5,['#0c192300','#0c192387',ink.base]);
+  ctx.fillRect(x,y+h*.5,w,h*.5+1);
+  if (!reduceMotion) for(let i=1;i<=15;i++){
+    const t=(frameNow/4500+i*.618)%1;
+    ctx.globalAlpha=.75*Math.sin(t*Math.PI);
+    diamond(x+w*((i*71%101)/101)+4*Math.sin(i+t*5),y+h*(1-.68*t),i%3?1:2,'#ffea92');
+  }
+  ctx.restore();
+}
+
+const STAGE_CARD_MIN = { full:76, compact:60 };
+const RESUME_H=48, CLOUD_H=32;
+let stageScroll=0, focusedUnlock=1;
+function stageListMetrics() {
+  const pad=14, n=STAGES.length, gap=8;
+  const top=Math.max(152,Math.min(199,Math.round(view.h*.227)));
+  const tailTop=view.h-(CLOUD_UI?122:80);
+  const viewH=Math.max(0,tailTop-top);
+  const room=(viewH-(n-1)*gap)/n;
+  const compact=room<STAGE_CARD_MIN.full && view.h<740;
+  const h=Math.min(90,Math.max(compact?STAGE_CARD_MIN.compact:STAGE_CARD_MIN.full,Math.floor(room)));
+  const content=n*h+(n-1)*gap;
+  const maxScroll=Math.max(0,content-viewH);
+  stageScroll=Math.max(0,Math.min(stageScroll,maxScroll));
+  return {pad,top,gap,n,h,compact,content,tailTop,viewH,maxScroll,scroll:stageScroll};
+}
 function stageCardRects() {
-  const m = stageListMetrics();
-  return STAGES.map((def, i) => ({
-    i, def, compact: m.compact, x: m.pad, y: m.top - m.scroll + i * (m.h + m.gap),
-    w: view.w - m.pad * 2, h: m.h,
+  const m=stageListMetrics();
+  return STAGES.map((def,i)=>({
+    def, i, compact:m.compact, x:m.pad, y:m.top-m.scroll+i*(m.h+m.gap),
+    w:view.w-2*m.pad,h:m.h,
   }));
 }
-
-// 목록 칸 안에 실제로 보이는가. **탭 판정과 그리기가 같은 함수를 쓴다** — 갈리면
-// 「안 보이는데 눌리는 카드」나 「보이는데 안 눌리는 카드」가 생긴다.
 function stageCardVisible(r) {
-  const m = stageListMetrics();
-  return r.y + r.h > m.top && r.y < m.tailTop;
+  const m=stageListMetrics();
+  return r.y+r.h>m.top && r.y<m.tailTop;
+}
+function setStageScroll(v) { stageScroll=v; stageListMetrics(); }
+function stageScrollState() { return stageScroll; }
+function focusStage(i) {
+  const m=stageListMetrics();
+  setStageScroll(i*(m.h+m.gap)-Math.max(0,Math.floor((m.viewH-m.h)*.32)));
+}
+function resumeRect() {
+  const m=stageListMetrics();
+  return {x:m.pad,y:m.tailTop+12,w:view.w-2*m.pad,h:RESUME_H};
+}
+function cloudRect() {
+  const r=resumeRect();
+  return {x:r.x,y:r.y+r.h+6,w:r.w,h:CLOUD_H};
 }
 
-// 스크롤을 감는 통로. 모듈 레벨 원시값이라 밖에서 못 잡는다(hitstopT 와 같은 사정).
-// 게임 코드는 `stageDrag` 만 쓰고, 이건 테스트가 「끝까지 내렸을 때」를 재는 자리다.
-function setStageScroll(v) { stageScroll = v; stageListMetrics(); }
-function stageScrollState() { return stageScroll; }
-
-function drawStageSelect() {
-  ctx.fillStyle = '#0d1117';
-  ctx.fillRect(0, 0, view.w, view.h);
-  ctx.textBaseline = 'top';
-
-  ctx.fillStyle = '#e6edf3';
-  ctx.font = '700 22px system-ui, sans-serif';
-  ctx.fillText('스테이지', 16, 44);
-  drawGuideButton();
-
-  ctx.fillStyle = '#8b949e';
-  fitText('맵마다 좋은 자리가 다르다. 깨면 다음이 열린다.', 16, 78, view.w - 32, 13);
-  ctx.fillStyle = '#6e7681';
-  ctx.font = '13px system-ui, sans-serif';
-  ctx.fillText(`${unlocked} / ${STAGES.length} 해금`, 16, 100);
-
-  const m = stageListMetrics();
-  // 목록 칸 밖으로 나간 카드는 **잘라 낸다.** 안 자르면 헤더 위와 이어하기 줄
-  // 위로 카드가 겹쳐 그려진다 — 셋째 줄을 접을 때 「카드 밖에 글자가 얹히면
-  // 안 된다」고 적어 둔 것과 같은 사고다.
+// 미니맵은 실전과 같은 꼭짓점을 쓴다. 보드 바깥의 입구와 출구만 자른다.
+function routeMap(def,x,y,w,h,locked=false) {
+  const th=STAGE_THEMES[def.name] || STAGE_THEMES['외곽 도로'];
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, m.top - 4, view.w, m.viewH + 8);
-  ctx.clip();
+  slab(x,y,w,h,th[2],th[3],7); ctx.clip();
+  const sx=(w-6)/def.w, sy=(h-6)/def.h;
+  const centre=p=>[x+3+(p.x+.5)*sx,y+3+(p.y+.5)*sy];
+  for (let i=0;i<30;i++) {
+    ctx.fillStyle=i%2?th[1]+'80':th[5]+'44';
+    ctx.fillRect(x+artHash(i,2)%Math.floor(w),y+artHash(i,4)%Math.floor(h),2,2);
+  }
+  ctx.lineJoin='round'; ctx.lineCap='round';
+  for (const [i,path] of def.lanes.entries()) {
+    const start=centre(path[0]);
+    ctx.beginPath(); ctx.moveTo(...start);
+    for (const p of path.slice(1)) ctx.lineTo(...centre(p));
+    ctx.lineWidth=Math.max(1.6,Math.min(sx,sy)*.57);
+    ctx.strokeStyle=def.laneTuning?.[i]?'#ffab72':i===0?'#ffe6ac':i===1?'#9debd2':'#a3caef'; ctx.stroke();
+  }
+  if (locked) { ctx.fillStyle='#11233355'; ctx.fillRect(x,y,w,h); }
+  ctx.restore();
+}
+function resumeSummary(run) {
+  const point = run.wave > 0 ? run.wave + ' 웨이브 완료' : '배치 준비';
+  return (run.stage+1) + '탄 ' + STAGES[run.stage].name + ' · ' + point;
+}
+function drawStageSelect() {
+  // 토스와 웹 모두 비동기 복구가 끝난 뒤에만 이동한다. 직접 스크롤한 위치는 보존한다.
+  if (unlocked!==focusedUnlock && !stageDrag) {
+    focusedUnlock=unlocked;
+    focusStage(savedRun?.stage ?? unlocked-1);
+  }
+  const m=stageListMetrics(), w=view.w;
+  const count=STAGES.filter((_,i)=>cleared[i]).length;
+  ctx.fillStyle=ink.base; ctx.fillRect(0,0,w,view.h);
+  panorama(0,0,w,m.top);
+  const big=m.top>160;
+  label('이번 웨이브는',18,big?32:22,big?23:20,'#fff4da',850);
+  label('못 막습니다',17,big?66:53,big?32:28,ink.gold,900);
+  label(unlocked+' / '+m.n+' 해금',18,101,13,ink.bright,700);
+  const pw=Math.min(136,w*.38);
+  slab(18,114,pw,5,'#0b1926','#486069',2);
+  slab(18,114,pw*unlocked/m.n,5,ink.mint,null,2);
+  drawGuideButton();
+  label('스테이지',16,m.top-20,15,ink.bright,800);
+  label(count+'개 클리어',w-16,m.top-20,13,ink.mint,650,'right');
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0,m.top-1,w,m.viewH+2); ctx.clip();
   for (const r of stageCardRects()) {
-    const open = stageUnlocked(r.i);
-    ctx.fillStyle = open ? '#161b22' : '#111519';
-    ctx.strokeStyle = open ? '#30363d' : '#21262d';
-    ctx.lineWidth = 1.5;
-    roundRect(r.x, r.y, r.w, r.h, 12);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = open ? '#e6edf3' : '#484f58';
-    ctx.font = '700 16px system-ui, sans-serif';
-    ctx.fillText(`${r.i + 1}. ${r.def.name}`, r.x + 16, r.y + 12);
-
-    ctx.fillStyle = open ? '#8b949e' : '#3d444d';
-    fitText(open ? r.def.desc : '이전 스테이지를 깨야 열린다',
-      r.x + 16, r.y + 36, r.w - 32, 12);
-
-    // 셋째 줄은 난이도 계단의 몇 번째인가다. hpMult 를 그대로 보여주면 오해한다 —
-    // 레인이 갈리면 배율이 1 미만이어도 타워가 한쪽만 커버해서 더 어렵다.
-    // **좁은 화면에서는 이 줄이 접힌다**(stageCardRects 의 `compact`). 카드 밖에
-    // 그리면 아래 카드 위에 글자가 얹히므로, 안 그리는 것이 유일한 답이다.
-    if (!r.compact) {
-      ctx.fillStyle = open ? '#6e7681' : '#3d444d';
-      fitText(
-        `${'●'.repeat(r.i + 1)}${'○'.repeat(STAGES.length - r.i - 1)}` +
-        `   웨이브 ${r.def.waves}   ` +
-        (r.def.lanes.length > 1 ? `갈래 ${r.def.lanes.length}` : '한 갈래'),
-        r.x + 16, r.y + 58, r.w - 32, 11);
+    if (r.y+r.h<=m.top || r.y>=m.tailTop) continue;
+    const {x,y,h,i,def}=r, right=x+r.w;
+    const open=stageUnlocked(i), done=cleared[i], current=open && !done;
+    const accent=current?ink.gold:done?ink.mint:ink.quiet;
+    const bg=current?['#3b392d','#242c2d']:done?['#16403d','#142d33']:['#1c3140','#142732'];
+    slab(x,y,r.w,h,gradient(x,y,r.w,0,bg),current?'#dcae5e':done?'#31665e':'#2b4250',11);
+    const side=h-14;
+    routeMap(def,x+8,y+7,side+7,side,!open);
+    const tx=x+side+27;
+    label(num2(i+1),tx,y+19,13,accent,850);
+    label(def.name,tx+24,y+19,16,open?ink.bright:'#c7d7df',750,'left',right-tx-90);
+    if (open && !r.compact) {
+      label(def.desc,tx,y+39,11.5,ink.soft,500,'left',right-tx-14);
+    } else if (!r.compact) {
+      label(STAGE_THEMES[def.name]?.[0] || def.name,tx,y+39,12,ink.soft,500);
+    }
+    const info=def.waves+' 웨이브   ·   '+def.lanes.length+'갈래'+(def.allowKinds?'   ·   덱 제한':'');
+    label(info,tx,y+h-16,11.5,open?accent:ink.quiet,600,'left',right-tx-65);
+    if (!open) badgeIcon('lock',right-22,y+h/2,ink.quiet);
+    else if (done) {
+      badgeIcon('check',right-56,y+19,ink.mint);
+      label('클리어',right-12,y+19,11,ink.mint,700,'right');
+    } else {
+      badgeIcon('next',right-16,y+19,ink.gold);
+      label(best[i]?'최고 '+best[i]+'W':'도전',right-12,y+h-16,11.5,ink.gold,750,'right');
     }
   }
   ctx.restore();
-
-  // 스크롤 막대. **잘린 카드에 아무 표시도 없으면 「목록이 깨졌다」로 읽힌다** —
-  // 덱 화면에서 회색 칸에 이유를 붙인 것과 같은 규칙이다. 스크롤이 필요 없을 때는
-  // 아예 안 그린다(늘 그리면 안 움직이는 막대가 장식이 된다).
-  if (m.maxScroll > 0) {
-    const trackX = view.w - 7, barH = Math.max(28, m.viewH * m.viewH / m.content);
-    const barY = m.top + (m.viewH - barH) * (m.scroll / m.maxScroll);
-    ctx.fillStyle = '#21262d';
-    roundRect(trackX, m.top, 3, m.viewH, 1.5);
-    ctx.fill();
-    ctx.fillStyle = '#484f58';
-    roundRect(trackX, barY, 3, barH, 1.5);
-    ctx.fill();
+  if (m.maxScroll>0) {
+    const bh=Math.max(20,m.viewH*m.viewH/m.content);
+    slab(w-7,m.top,3,m.viewH,'#192f39',null,2);
+    slab(w-7,m.top+(m.viewH-bh)*m.scroll/m.maxScroll,3,bh,'#76919b',null,2);
   }
-
-  // 이어하기. 웨이브 사이 스냅샷이 있을 때만 뜬다.
+  const b=resumeRect();
   if (savedRun) {
-    const r = resumeRect();
-    const st = STAGES[savedRun.stage];
-    ctx.fillStyle = '#1b2b1f';
-    ctx.strokeStyle = '#3fb950';
-    ctx.lineWidth = 2;
-    roundRect(r.x, r.y, r.w, r.h, 10);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#e6edf3';
-    ctx.font = '700 15px system-ui, sans-serif';
-    ctx.fillText('이어하기', r.x + 16, r.y + 11);
-    ctx.fillStyle = '#8b949e';
-    ctx.font = '12px system-ui, sans-serif';
-    ctx.fillText(`${st ? st.name : ''} · 웨이브 ${savedRun.wave} · 타워 ${(savedRun.towers || []).length}`,
-      r.x + 16, r.y + 31);
+    command(b,'','jade');
+    label('이어하기',b.x+18,b.y+24,16,ink.mint,750);
+    label(resumeSummary(savedRun),w-54,b.y+24,13,ink.bright,650,'right',b.w-128);
+    badgeIcon('next',w-34,b.y+24,ink.mint);
+  } else {
+    command(b,(count===m.n?'다시 도전':'출전')+'   ·   '+unlocked+'탄 '+STAGES[unlocked-1].name,'gold',16);
   }
-
-  // 로그인. 없어도 게임은 돌고, 기기를 옮길 때만 필요하다.
-  // 토스판은 이 줄이 통째로 없다(CLOUD_UI). 그리지도 않고 아래 stageTap 도 안 본다.
   if (CLOUD_UI) {
-    const r = cloudRect();
-    ctx.fillStyle = '#161b22';
-    ctx.strokeStyle = '#30363d';
-    ctx.lineWidth = 1.5;
-    roundRect(r.x, r.y, r.w, r.h, 10);
-    ctx.fill();
-    ctx.stroke();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = cloud.user ? '#7ee787' : (!cloud.ready && cloudLoading) ? '#6e7681' : '#8b949e';
-    ctx.font = '600 13px system-ui, sans-serif';
-    // 새로고침 직후에는 세션이 살아 있어도 SDK 가 올라오기 전이라 아직 모른다.
-    // 그때 "로그인" 이라고 써 두면 풀린 것처럼 보인다.
-    const label = cloud.busy ? '연결 중…'
-      : cloud.user ? `${cloud.user.displayName || '로그인됨'} · 로그아웃`
-      : !cloud.ready && cloudLoading ? '로그인 확인 중…'
-      : '구글로 로그인 — 다른 기기에서 이어하기';
-    ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    if (cloud.msg) {
-      ctx.fillStyle = cloud.ok === false ? '#f85149' : cloud.ok ? '#7ee787' : '#6e7681';
-      ctx.font = '11px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(cloud.msg, view.w / 2, r.y + r.h + 6);
-      ctx.textAlign = 'left';
-    }
+    const r=cloudRect();
+    const text=cloud.busy?'연결 중…':cloud.user?(cloud.user.displayName||'로그인됨')+' · 로그아웃'
+      :!cloud.ready && cloudLoading?'로그인 확인 중…':'구글로 로그인해 다른 기기에서 이어하기';
+    label(text,w/2,r.y+r.h/2,12.5,cloud.user?ink.mint:ink.soft,550,'center',r.w-8);
+    if(cloud.msg) label(cloud.msg,w/2,r.y+r.h+7,11,cloud.ok===false?'#ff9688':ink.mint,550,'center',r.w);
   }
+}
+canvas.addEventListener('wheel',e=>{
+  if(state.phase!=='stage' || towerGuideOpen || canvas.inert) return;
+  e.preventDefault();
+  setStageScroll(stageScroll+e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?view.h:1));
+},{passive:false});
 
-  ctx.textAlign = 'left';
-}
-
-// **카드 목록에서 좌표를 안 딴다(#50).** 예전에는 마지막 카드 바닥에 붙였는데,
-// 그러면 카드가 하한에 걸려 더 안 줄 때 이 줄이 그대로 화면 밖으로 밀려났다.
-// 이제 `tailTop` 이 「목록을 따라가되 바닥에서 멈추는」 값이라 **밀려날 수 없다.**
-function resumeRect() {
-  const m = stageListMetrics();
-  return { x: m.pad, y: m.tailTop + RESUME_GAP, w: view.w - m.pad * 2, h: RESUME_H };
-}
-function cloudRect() {
-  const r = resumeRect();
-  return { x: r.x, y: r.y + r.h + CLOUD_GAP, w: r.w, h: CLOUD_H };
-}
 
 function resumeRun() {
   if (!savedRun) return;
@@ -5180,12 +5174,12 @@ function stageTap(px, py) {
     if (hit) { pickStage(hit.i); return; }
     return;
   }
-  if (savedRun && inside(resumeRect())) { resumeRun(); return; }
+  if (inside(resumeRect())) { if (savedRun) resumeRun(); else pickStage(unlocked-1); return; }
   if (CLOUD_UI && inside(cloudRect())) cloudToggle();
 }
 
 function pickStage(i) {
-  if (!stageUnlocked(i)) { toast('아직 잠김'); return; }
+  if (!stageUnlocked(i)) { toast(i+'탄 클리어 후 열립니다'); return; }
   loadStage(i);
   state.phase = 'deck';
   state.deckPick = [];
@@ -5543,161 +5537,137 @@ function drawPicker() {
 }
 
 // ── 덱 선택 화면 ─────────────────────────────────────────────
-// 카드 사이에 그룹 머리말이 낀다. deckCardRects 는 카드만 돌려주고
-// (히트 판정용), 그리기는 머리말까지 포함한 전체 배치를 쓴다.
+// 선택은 플레이어가 확정한다. 사용 제한이 있는 판에서도 추천은 정해진 풀 안에서만 만든다.
+function suggestedDeck() {
+  const pool=allowedKinds();
+  const preferred=['marksman','mortar','arc'].find(k=>pool.includes(k));
+  const order=preferred==='arc'?['arc','eroder','frost']: [preferred,'shredder','frost'];
+  return [...new Set([...order,...pool])].filter(k=>pool.includes(k)).slice(0,CFG.DECK_SIZE);
+}
 function deckLayout() {
-  const pad = 16, top = 118, bottomKeep = 92;
-  const headers = GROUPS.filter(gr => KIND_KEYS.some(k => KINDS[k].group === gr.id));
-  const avail = view.h - top - bottomKeep;
-  const n = KIND_KEYS.length;
-  const headH = 26, cardGap = 6, groupGap = 8;
-  const cardH = Math.min(64,
-    (avail - headers.length * headH - (n - headers.length) * cardGap - (headers.length - 1) * groupGap) / n);
-
-  const items = [];
-  let y = top;
-  for (let gi = 0; gi < headers.length; gi++) {
-    const gr = headers[gi];
-    if (gi) y += groupGap;
-    items.push({ type: 'header', gr, x: pad, y, w: view.w - pad * 2, h: headH });
-    y += headH;
-    for (const k of KIND_KEYS.filter(k => KINDS[k].group === gr.id)) {
-      items.push({ type: 'card', k, x: pad, y, w: view.w - pad * 2, h: cardH });
-      y += cardH + cardGap;
+  const pad=14, tight=view.h<560;
+  const top=tight?99:view.h<690?117:132;
+  const headH=tight?16:22, gap=tight?3:5;
+  const room=deckBackRect().y-9-top;
+  const cardH=Math.min(78,Math.floor((room-headH*GROUPS.length-gap*(KIND_KEYS.length-1))/KIND_KEYS.length));
+  const items=[];
+  let y=top;
+  for(const gr of GROUPS) {
+    items.push({type:'header',gr,x:pad,y,w:view.w-2*pad,h:headH});
+    y+=headH;
+    const group=KIND_KEYS.filter(k=>KINDS[k].group===gr.id);
+    if(tight) {
+      const h=Math.floor((room-GROUPS.length*headH-2*gap)/GROUPS.length);
+      const w=Math.floor((view.w-pad*2-(group.length-1)*gap)/group.length);
+      group.forEach((k,i)=>items.push({type:'card',tile:group.length>1,k,x:pad+i*(w+gap),y,w,h}));
+      y+=h+gap;
+      continue;
+    }
+    for(const k of group){
+      items.push({type:'card',k,x:pad,y,w:view.w-2*pad,h:cardH});
+      y+=cardH+gap;
     }
   }
   return items;
 }
-
-function deckCardRects() { return deckLayout().filter(i => i.type === 'card'); }
-
-// 뒤로. **시작 버튼과 같은 줄에 나란히 둔다**(#74). 모바일에는 ESC 가 없고
-// 브라우저 뒤로가기는 손이 화면 밖으로 나가야 닿으므로, 화면 안에 자리가 있어야
-// 한다 — 「잘못 골랐다」가 이 화면에서 가장 흔한 사건이다.
-//
-// **위가 아니라 아래인 이유**: 카드 목록이 `top = 118` 에서 시작하고(deckLayout)
-// 그 위는 안내 세 줄이 이미 쓰고 있다. 위에 줄을 하나 더 내면 일곱 장이 그만큼
-// 얇아진다 — 그 계산은 `deckLayout` 의 `bottomKeep` 이 이미 하고 있고, 이 줄은
-// 그 안에 들어가므로 **카드 높이를 1px 도 안 건드린다.**
+function deckCardRects() { return deckLayout().filter(i=>i.type==='card'); }
 function deckBackRect() {
-  const pad = 16;
-  return { x: pad, y: view.h - 74, w: 76, h: 56 };
+  const h=view.h<560?42:50;
+  return {x:14,y:view.h-h-15,w:74,h};
 }
-
 function deckStartRect() {
-  const pad = 16, gap = 10, b = deckBackRect();
-  return { x: b.x + b.w + gap, y: b.y, w: view.w - pad - (b.x + b.w + gap), h: 56 };
+  const b=deckBackRect(), x=b.x+b.w+10;
+  return {x,y:b.y,w:view.w-14-x,h:b.h};
 }
-
-function drawDeckSelect() {
-  ctx.fillStyle = '#0d1117';
+function recommendRect() {
+  return {x:view.w-108,y:deckLayout()[0].y-38,w:94,h:36};
+}
+// 이어하기는 한 칸뿐이다. 저장된 판을 교체할 때만 별도로 확인한다.
+// 확인 중 클라우드에서 다른 판이 들어오면 새 기록도 다시 확인해야 한다.
+let replaceTarget = null;
+function replaceRunLayout() {
+  const w = Math.min(view.w - 32, 354), h = 196;
+  const x = (view.w - w) / 2, y = (view.h - h) / 2;
+  const buttonW = (w - 40) / 2;
+  return { x, y, w, h,
+    cancel: { x: x + 16, y: y + 135, w: buttonW, h: 45 },
+    accept: { x: x + w - 16 - buttonW, y: y + 135, w: buttonW, h: 45 },
+  };
+}
+function drawReplaceRun() {
+  const r = replaceRunLayout(), cx = view.w / 2;
+  ctx.fillStyle = '#040e19ca';
   ctx.fillRect(0, 0, view.w, view.h);
-  ctx.textBaseline = 'top';
-
-  ctx.fillStyle = '#e6edf3';
-  ctx.font = '700 22px system-ui, sans-serif';
-  ctx.fillText('덱 선택', 16, 44);
+  slab(r.x, r.y, r.w, r.h, ink.panel, ink.rim, 16);
+  label('진행 중인 판이 있습니다', cx, r.y+31, 18, ink.bright, 750, 'center');
+  label(resumeSummary(replaceTarget),
+        cx, r.y+62, 14, ink.mint, 700, 'center', r.w-32);
+  label('새로 시작하면 이 판은 이어할 수 없습니다.', cx, r.y+90, 12.5, ink.soft, 500, 'center', r.w-28);
+  label('클리어 기록은 유지됩니다.', cx, r.y+109, 12.5, ink.soft, 500, 'center');
+  command(r.cancel,'취소');
+  command(r.accept,'새로 시작','gold');
+}
+function drawDeckSelect() {
+  const w=view.w, layout=deckLayout(), h=layout[0].y, n=state.deckPick.length;
+  const st=STAGES[state.stage], limit=deckLimitNote();
+  ctx.fillStyle=ink.base; ctx.fillRect(0,0,w,view.h);
+  panorama(0,0,w,h+22);
+  label(num2(state.stage+1)+'   '+st.name,16,19,13,ink.gold,750);
+  label('타워 선택',15,44,22,ink.bright,800);
   drawGuideButton();
-  ctx.fillStyle = '#8b949e';
-  fitText(`${CFG.DECK_SIZE}종만 고른다. 고른 종류만 소환된다.`, 16, 76, view.w - 32, 13);
-  // 둘째 줄이 제약 판에서는 **막힌 이유**로 바뀐다. 줄을 새로 늘리지 않는 이유는
-  // 카드 목록이 `top = 118` 에서 시작하기 때문이다 — 여기 한 줄을 더 넣으면 일곱
-  // 장이 그만큼 얇아진다. 원래 문구(「빠진 종류가 어느 웨이브에서 아플지」)는
-  // **고를 수 있을 때** 하는 말이라, 못 고르는 판에서 자리를 내주는 게 맞다.
-  const limit = deckLimitNote();
-  ctx.fillStyle = limit ? '#d29922' : '#6e7681';
-  fitText(limit || '최대 ★7까지 성장 · 타워 도감에서 분기를 미리 보세요',
-    16, 96, view.w - 32, 13);
-
-  for (const it of deckLayout()) {
-    if (it.type === 'header') {
-      ctx.fillStyle = it.gr.color;
-      ctx.font = '700 13px system-ui, sans-serif';
-      ctx.fillText(it.gr.name, it.x + 2, it.y + 8);
-      ctx.fillStyle = '#6e7681';
-      ctx.font = '11px system-ui, sans-serif';
-      ctx.fillText(it.gr.desc, it.x + 2 + ctx.measureText(it.gr.name).width + 30, it.y + 9);
+  const rec=recommendRect();
+  if (h>110) label(limit||st.waves+' 웨이브   ·   '+st.lanes.length+'갈래   ·   타워 3종 선택',16,h-53,12.5,ink.bright,600,'left',w-32);
+  command(rec,n===CFG.DECK_SIZE?'선택 초기화':'추천 조합',n===CFG.DECK_SIZE?'plain':'jade',13);
+  for(let i=0;i<CFG.DECK_SIZE;i++){
+    const k=state.deckPick[i], x=16+i*45;
+    slab(x,rec.y,39,35,'#0b1a25ed',k?KINDS[k].color:'#627782',7);
+    if (k) drawSprite(k,KINDS[k].color,x+19.5,rec.y+17,32);
+    else label('+',x+19.5,rec.y+17,17,ink.quiet,500,'center');
+  }
+  label(n+' / '+CFG.DECK_SIZE,158,rec.y+18,13,ink.bright,750);
+  for(const it of layout) {
+    const {x,y,w:width,h:ch}=it, cy=y+ch/2;
+    if(it.type==='header'){
+      label(it.gr.name,x+2,cy,12,it.gr.color,800);
+      label({aura:'범위 안의 적을 약화',attack:'적을 직접 공격',econ:'웨이브마다 골드 획득'}[it.gr.id],x+34,cy,11,ink.soft,500);
       continue;
     }
-
-    const r = it;
-    const k = KINDS[r.k];
-    const on = state.deckPick.includes(r.k);
-    // 막힌 카드는 **지우지 않고 회색으로 남긴다.** 목록에서 빼면 이 판에 그 타워가
-    // 없는 것처럼 보이고, 「내가 왜 이걸 못 쓰지」가 아니라 「이 게임에 저게
-    // 있었나」가 된다 — 강제하는 판이라는 사실 자체가 안 읽힌다.
-    const off = !kindAllowed(r.k);
-    ctx.fillStyle = off ? '#111519' : on ? '#1b2b1f' : '#161b22';
-    ctx.strokeStyle = off ? '#21262d' : on ? '#3fb950' : '#30363d';
-    ctx.lineWidth = on ? 2 : 1.5;
-    roundRect(r.x, r.y, r.w, r.h, 10);
-    ctx.fill();
-    ctx.stroke();
-
-    // 스프라이트도 같이 죽인다. 그림만 제 색이면 카드가 「선택 안 된 칸」으로
-    // 읽혀서 계속 눌러 보게 된다.
-    const sprColor = off ? mixHex(k.color, '#0d1117', 0.68) : k.color;
-    if (!drawSprite(r.k, sprColor, r.x + 26, r.y + r.h / 2, 40)) {
-      ctx.fillStyle = sprColor;
-      ctx.font = '700 21px system-ui, sans-serif';
-      ctx.fillText(k.tag, r.x + 14, r.y + r.h / 2 - 13);
+    const k=KINDS[it.k], on=state.deckPick.includes(it.k), off=!kindAllowed(it.k);
+    const col=off?'#718997':on?ink.mint:ink.bright;
+    slab(x,y,width,ch,off?'#13232d':on?'#18423f':ink.panel,on?ink.mint:off?'#203440':ink.rim,9);
+    if(it.tile) {
+      const size=Math.max(15,Math.min(42,ch-34)), cx=x+width/2;
+      ctx.save();
+      if(off)ctx.globalAlpha=.45;
+      drawSprite(it.k,k.color,cx,y+size/2+2,size);
+      ctx.restore();
+      if(on) badgeIcon('check',x+width-12,y+12,ink.mint);
+      label(k.name,cx,y+ch-23,12.5,col,750,'center');
+      label(off?'선택 불가':'사거리 '+k.range.toFixed(1),cx,y+ch-9,10.5,off?'#c8a56e':ink.soft,550,'center');
+      continue;
     }
-
-    const roomy = r.h >= 58;   // 짧은 화면에서는 카드가 얇아져 두 줄까지만 들어간다
-    ctx.fillStyle = off ? '#484f58' : '#e6edf3';
-    ctx.font = '700 14px system-ui, sans-serif';
-    ctx.fillText(k.name, r.x + 48, roomy ? r.y + 8 : r.y + 10);
-    ctx.fillStyle = off ? '#3d444d' : '#8b949e';
-    fitText(k.blurb, r.x + 48, roomy ? r.y + 27 : r.y + 30, r.w - 48 - 72, 11);
-    if (roomy) {
-      ctx.fillStyle = off ? '#3d444d' : '#6e7681';
-      fitText(k.how, r.x + 48, r.y + 44, r.w - 48 - 14, 10.5);
-    }
-
-    ctx.textAlign = 'right';
-    ctx.fillStyle = off ? '#3d444d'
-      : k.dmgType === 'physical' ? '#d29922' : k.dmgType === 'magic' ? '#a371f7' : '#6e7681';
-    ctx.font = '11px system-ui, sans-serif';
-    ctx.fillText(k.role, r.x + r.w - 14, roomy ? r.y + 9 : r.y + 11);
-    // **막힌 카드에는 사거리 대신 「이 판 금지」가 온다.** 셋째 줄(`how`)은 좁은
-    // 화면에서 접히므로 거기 적으면 접힌 화면에서 이유가 통째로 사라진다. 이 줄은
-    // roomy 와 무관하게 항상 그려지는 자리다.
-    ctx.fillStyle = off ? '#d29922' : '#484f58';
-    ctx.fillText(off ? '이 판 금지' : '사거리 ' + k.range.toFixed(1),
-      r.x + r.w - 14, roomy ? r.y + 27 : r.y + 29);
-    ctx.textAlign = 'left';
+    const icon=Math.min(54,ch-4), sx=x+icon+14, right=x+width-11, thin=ch<39;
+    ctx.save();
+    if(off) ctx.globalAlpha=.47;
+    drawSprite(it.k,k.color,x+icon/2+6,cy,icon);
+    ctx.restore();
+    const titleY=ch>=64?cy-17:thin?cy:cy-9;
+    label(k.name,sx,titleY,thin?13:14.5,col,750);
+    if(on) badgeIcon('check',right-6,titleY,ink.mint);
+    if(!thin) {
+      label(k.role,sx+53,titleY,11,off?ink.quiet:k.group==='econ'?ink.gold:k.dmgType==='magic'?'#cca6f9':'#ffb577');
+      label(k.blurb,sx,titleY+18,11.5,off?'#8195a1':ink.soft,500,'left',right-sx);
+      if (ch>=64) label(k.how,sx,titleY+35,11,off?'#718997':ink.quiet,500,'left',right-sx);
+    } else if (width>274) label(k.role,sx+53,titleY,11,ink.soft,600);
+    label(off?'선택 불가':'사거리 '+k.range.toFixed(1),right-(on?22:0),titleY,11.5,off?'#c8a56e':ink.soft,550,'right');
   }
-
-  const b = deckStartRect();
-  const ready = state.deckPick.length === CFG.DECK_SIZE;
-  ctx.fillStyle = ready ? '#238636' : '#21262d';
-  roundRect(b.x, b.y, b.w, b.h, 10);
-  ctx.fill();
-  ctx.fillStyle = ready ? '#fff' : '#6e7681';
-  ctx.font = '600 16px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(ready ? '시작' : `${state.deckPick.length} / ${CFG.DECK_SIZE} 선택`, b.x + b.w / 2, b.y + b.h / 2);
-
-  // 뒤로. 시작과 같은 줄이지만 **테두리만 있는 상자**라 눌러야 하는 쪽이 안 헷갈린다.
-  // 글자만 쓰고 화살표 글리프는 안 쓴다 — 정지 버튼 아이콘 주석과 같은 이유로,
-  // 기기에 따라 두부(□)로 떨어지면 확인할 방법이 없는 자리다.
-  const bk = deckBackRect();
-  ctx.fillStyle = '#161b22';
-  ctx.strokeStyle = '#30363d';
-  ctx.lineWidth = 1.5;
-  roundRect(bk.x, bk.y, bk.w, bk.h, 10);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#8b949e';
-  ctx.font = '600 15px system-ui, sans-serif';
-  ctx.fillText('뒤로', bk.x + bk.w / 2, bk.y + bk.h / 2);
-
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
+  command(deckBackRect(),'뒤로');
+  const full=n===CFG.DECK_SIZE;
+  command(deckStartRect(),full?'배치 시작':(CFG.DECK_SIZE-n)+'종 더 선택',full?'gold':'off',16);
+  if (replaceTarget) drawReplaceRun();
 }
 
-// ── 분기 선택 모달 ───────────────────────────────────────────
+
 function choiceRects() {
   if (!state.choice) return [];
   const n = state.choice.options.length;
@@ -5735,11 +5705,23 @@ function choiceLabel(opt) {
 // 내려 두므로(`marginTop`) `clientY` 는 그만큼 앞선다. **밖에서 들어오는 좌표는
 // 여기 하나뿐이다** — 그림 쪽은 캔버스 좌표를 그대로 쓰므로 손댈 곳이 없다.
 // 안전영역이 0 인 기기(안드로이드·데스크톱)에서는 항등이라 아무것도 안 바뀐다.
+const evX = e => e.clientX - view.left;
 const evY = e => e.clientY - view.top;
 
 canvas.addEventListener('pointerdown', e => {
-  const px = e.clientX, py = evY(e);
+  const px = evX(e), py = evY(e);
   if (towerGuideOpen) return;
+  if (state.phase === 'deck' && replaceTarget) {
+    const r = replaceRunLayout();
+    if (inBox(r.accept,px,py)) {
+      if (replaceTarget !== savedRun) { replaceTarget = savedRun; return; }
+      replaceTarget = null;
+      startRun();
+    } else if (inBox(r.cancel,px,py) || !inBox(r,px,py)) {
+      replaceTarget = null;
+    }
+    return;
+  }
   if ((state.phase === 'stage' || state.phase === 'deck' || state.paused) && guideEntryRect) {
     const r = guideEntryRect;
     if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) {
@@ -5756,27 +5738,9 @@ canvas.addEventListener('pointerdown', e => {
   // 정지 화면은 탭을 통째로 먹는다. 유일한 예외가 토글 두 줄이다 — 여기서
   // 같이 재개해 버리면 켜졌는지 꺼졌는지 확인할 화면이 그 순간 사라진다.
   if (state.paused) {
-    const onRect = r => r && px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
-    if (onRect(shakeToggleRect)) { toggleShake(); return; }
-    if (onRect(soundToggleRect)) { toggleSound(); return; }
-    if (onRect(exitRunRect)) { exitRunTap(); return; }
-    state.paused = false;
-    return;
+    pauseTap(px,py); return;
   }
-
-  // ── 판이 끝났으면 여기가 가장 먼저 이긴다 (#124) ─────────────
-  // **아래 모달 분기들보다 위여야 한다.** 전에는 `state.choice`·`state.picker`
-  // 아래에 있었는데, 마지막 웨이브가 끝나는 순간 분기 모달이 떠 있으면
-  //   · `state.choice` 분기가 탭을 통째로 먹고 `return` 한다
-  //   · 화면에는 `drawOverlay` 가 그린 「클리어」가 덮여 있어 사람은 그것을 누른다
-  //   · 모달 선택지는 그 밑에 가려 안 보인다
-  // 라서 **영구 무반응**이었다. 소환 창이 열린 채 끝나면 첫 탭을 그 창이 먹어
-  // 「한 번 눌렀는데 안 간다」가 됐다.
-  //
-  // 판이 끝나면 모달로 할 수 있는 일이 하나도 없다 — 분기를 골라도 그 타워는 이미
-  // 사라질 판의 것이고, 소환은 애초에 안 된다. 그래서 순서만으로 고친다.
-  // `restart()` 가 `state` 를 새로 깔면서 모달도 같이 치운다.
-  if (state.phase === 'over' || state.phase === 'clear') { restart(); return; }
+  if (state.phase==='over' || state.phase==='clear') {resultTap(px,py);return;}
 
   // 목록이 스크롤되므로 **탭은 pointerup 에서 처리한다**(아래 `stageTap`).
   // pointerdown 에서 바로 고르면 끌기 시작이 곧 판 선택이 되어 스크롤을 못 한다.
@@ -5787,6 +5751,10 @@ canvas.addEventListener('pointerdown', e => {
   }
 
   if (state.phase === 'deck') {
+    if (inBox(recommendRect(),px,py)) {
+      state.deckPick=state.deckPick.length===CFG.DECK_SIZE ? [] : suggestedDeck();
+      return;
+    }
     const hit = deckCardRects().find(r => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h);
     if (hit) { toggleDeckPick(hit.k); return; }
     // 뒤로를 **시작보다 먼저** 본다. 두 상자는 안 겹치지만, 겹치는 날 판에 들어가는
@@ -5794,7 +5762,10 @@ canvas.addEventListener('pointerdown', e => {
     const bk = deckBackRect();
     if (px >= bk.x && px <= bk.x + bk.w && py >= bk.y && py <= bk.y + bk.h) { navBack(); return; }
     const b = deckStartRect();
-    if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) startRun();
+    if (inBox(b,px,py) && state.deckPick.length === CFG.DECK_SIZE) {
+      if (savedRun) { state.toast = null; replaceTarget = savedRun; }
+      else startRun();
+    }
     return;
   }
 
@@ -5822,10 +5793,17 @@ canvas.addEventListener('pointerdown', e => {
     return;
   }
 
+  const forecast=forecastRects().find(r=>inBox(r,px,py));
+  if(forecast) {inspectForecast(forecast.wave);return;}
   const b = hitButton(px, py);
   if (b) { if (b.enabled()) b.fn(); return; }
 
+  if(!selectedTower()) {
+    const slot=dockRects().find(r=>inBox(r,px,py));
+    if(slot) {selectQuickSlot(slot.k);return;}
+  }
   const c = pxToCell(px, py);
+  if(quickKind) {placeQuick(c);return;}
   if (!c) { state.selected = null; return; }
   const id = occupancy().get(c.gx + ',' + c.gy);
   if (id === undefined) {
@@ -5846,7 +5824,7 @@ canvas.addEventListener('pointermove', e => {
   const press = state.picker?.press;
   if (press) {
     if (e.pointerId !== press.pointerId) return;
-    if (Math.hypot(e.clientX - press.sx, evY(e) - press.sy) > 8) press.moved = true;
+    if (Math.hypot(evX(e) - press.sx, evY(e) - press.sy) > 8) press.moved = true;
     return;
   }
   // 스테이지 목록 끌기. 문턱 8px 은 아래 타워 드래그와 **같은 값이다** — 두 화면에서
@@ -5858,9 +5836,9 @@ canvas.addEventListener('pointermove', e => {
     return;
   }
   if (!drag || e.pointerId !== drag.pointerId) return;
-  drag.px = e.clientX;
+  drag.px = evX(e);
   drag.py = evY(e);
-  if (Math.hypot(e.clientX - drag.sx, evY(e) - drag.sy) > 8) drag.moved = true;
+  if (Math.hypot(evX(e) - drag.sx, evY(e) - drag.sy) > 8) drag.moved = true;
 });
 
 canvas.addEventListener('pointerup', e => {
@@ -5869,14 +5847,14 @@ canvas.addEventListener('pointerup', e => {
     if (e.pointerId !== press.pointerId) return;
     const held = pressHeld(press);
     delete state.picker.press;
-    if (!held && !press.moved && pickerHit(e.clientX, evY(e))?.k === press.k)
-      pickerTap(e.clientX, evY(e));
+    if (!held && !press.moved && pickerHit(evX(e), evY(e))?.k === press.k)
+      pickerTap(evX(e), evY(e));
     return;
   }
   if (stageDrag) {
     const moved = stageDrag.moved;
     stageDrag = null;
-    if (!moved) stageTap(e.clientX, evY(e));
+    if (!moved) stageTap(evX(e), evY(e));
     return;
   }
   if (!drag || e.pointerId !== drag.pointerId) return;
@@ -5892,7 +5870,7 @@ canvas.addEventListener('pointerup', e => {
   }
 
   const from = state.towers.find(t => t.id === d.id);
-  const c = pxToCell(e.clientX, evY(e));
+  const c = pxToCell(evX(e), evY(e));
   const overId = c ? occupancy().get(c.gx + ',' + c.gy) : undefined;
   if (!from || overId === undefined || overId === d.id) return;
 
@@ -6015,6 +5993,7 @@ window.addEventListener('popstate', e => {
 // 「뒤로」 한 번이 하는 일. **열려 있는 것을 먼저 닫는다** — ESC 가 이미 그 규칙이라
 // (아래 keydown) 뒤로가기가 다른 순서로 움직이면 같은 화면에서 두 키가 다른 뜻이 된다.
 function goBack() {
+  if (replaceTarget) { replaceTarget = null; return; }
   if (towerGuideOpen) { closeTowerGuide(); return; }
   // mergePlace(#24)·소환 피커(#68) 둘 다 `state.picker` 다. 지우는 것으로 닫는 것은
   // ESC 와 한 글자도 안 다르다 — 두 모드 다 커밋 전에는 판을 안 건드린다(2.10).
@@ -6022,6 +6001,7 @@ function goBack() {
   // 여기가 아래 `state.choice` 밑에 있으면 「분기 선택은 안 닫는다」가 끝난 판에까지
   // 걸려서 뒤로가기도 같이 막힌다.
   if (state.phase === 'over' || state.phase === 'clear') { restart(); return; }
+  if (quickKind) { quickKind=null; return; }
   if (state.picker) { state.picker = null; return; }
   if (state.choice) return;                      // 분기 선택은 되돌릴 수 없으니 안 닫는다
   if (state.paused) { togglePause(); return; }   // 덮개를 먼저 걷는다
@@ -6042,7 +6022,8 @@ window.addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); navBack(); return; }
   if (e.key !== 'p' && e.key !== 'P') return;
   e.preventDefault();
-  if (state.phase === 'stage' || state.phase === 'deck') return;
+  if (state.phase !== 'build' && state.phase !== 'wave') return;
+  if (quickKind) { quickKind=null; return; }
   if (state.picker) { state.picker = null; return; }
   if (state.choice) return;                 // 분기 선택은 되돌릴 수 없으니 안 닫는다
   togglePause();
@@ -6053,13 +6034,14 @@ function restart() {
   // 나가는 경로가 넷(덱 뒤로 · 판 나가기 · 게임오버 탭 · 뒤로가기)이라 각자 걷게 하면
   // 하나만 빠뜨려도 목록에서 뒤로가기를 헛눌러야 하는 화면이 된다.
   navDrop();
+  replaceTarget = null;
+  focusedUnlock=unlocked;
+  focusStage(state.phase==='clear'?Math.min(state.stage+1,unlocked-1):state.stage);
   state.phase = 'stage';
+  quickKind=null;
+  state.toast=null;
   state.paused = false;
   state.deckPick = [];
-  // 목록을 맨 위로 되돌린다. 판 상태가 아니라 화면 상태라 스냅샷에는 안 들어가고,
-  // 여기서만 되돌린다 — 판을 끝내고 돌아왔을 때 목록 중간에서 시작하면 「내가
-  // 어디에 있었지」가 된다. `laneCursor` 를 loadStage 에서 0 으로 돌리는 것과 같다.
-  stageScroll = 0;
   state.wave = 0;
   state.timer = CFG.WAVE_GAP;
   state.gold = CFG.START_GOLD;
@@ -6176,6 +6158,7 @@ function endWave() {
   }
   if (state.wave >= CFG.WAVE_MAX) {
     state.phase = 'clear';
+    sfx('victory');
     // 「깼다」를 적는 **유일한 자리**다. 아래 best 갱신과 같은 줄에 두지 않는 것이
     // #45 의 전부다 — best 는 게임오버 경로(updateEnemies)도 같은 줄로 갱신한다.
     cleared[state.stage] = true;
@@ -6228,6 +6211,7 @@ function updateEnemies(dt) {
 
     e.dist += enemySpeed(e) * dt;
     if (e.dist >= laneLen(e.lane)) {
+      if (state.life>0) lastBreach=e.kind;
       state.life -= d.leak;
       // 누수는 화면 층 경고만 낸다. 흔들림도 히트스톱도 파편도 없다(2.6·2.8).
       // += 가 아니라 = 다 — 누수가 몰리는 구간에서 알파가 누적되면 판이 안 보인다.
@@ -6753,9 +6737,9 @@ let actx = null;
 let sfxDead = false;         // 한 번 실패하면 다시 시도하지 않는다
 let master = null, comp = null;
 let voices = 0;
-const sfxPlayed  = { shot: 0, blast: 0, kill: 0, killBig: 0, leak: 0 };
-const sfxDropped = { shot: 0, blast: 0, kill: 0, killBig: 0, leak: 0 };
-const sfxNextAt  = { shot: 0, blast: 0, kill: 0, killBig: 0, leak: 0 };
+const sfxPlayed  = { shot: 0, blast: 0, kill: 0, killBig: 0, leak: 0, place: 0, merge: 0, victory: 0 };
+const sfxDropped = { shot: 0, blast: 0, kill: 0, killBig: 0, leak: 0, place: 0, merge: 0, victory: 0 };
+const sfxNextAt  = { shot: 0, blast: 0, kill: 0, killBig: 0, leak: 0, place: 0, merge: 0, victory: 0 };
 const sfxPending = [];       // { until, end } — 위 SFX_REAP_SLACK 참고
 let soundToggleRect = null;  // 정지 화면의 소리 토글. drawPause 가 세우고 pointerdown 이 읽는다
 
@@ -6823,6 +6807,18 @@ function sfxTone(type, f0, f1, glide, atk, dec, peak, t) {
 // 무엇이 무엇인지 안 갈린다. 길이는 항상 쿨다운보다 짧다 — 듀티가 100% 를 넘으면
 // 자기 꼬리와 겹쳐서 그 자체로 하나의 톤이 된다(전 큐 듀티 <= 72%).
 const SFX = {
+  place: {cd:.09, spread:.03, len:.105,
+    play(t,rate) { return sfxTone('triangle',340*rate,600*rate,.06,.003,.102,.14,t); }},
+  merge: {cd:.13, spread:.02, len:.3,
+    play(t,rate) {
+      sfxTone('sine',523*rate,523*rate,0,.004,.14,.16,t);
+      return sfxTone('triangle',784*rate,784*rate,0,.008,.21,.14,t+.08);
+    }},
+  victory: {cd:.8, spread:.01, len:.77,
+    play(t,rate) {
+      for (const [i,f] of [392,523,659,784].entries()) sfxTone('triangle',f*rate,f*rate,0,.005,.18,.15,t+i*.105);
+      return sfxTone('sine',1046*rate,1046*rate,0,.01,.33,.14,t+.42);
+    }},
   // 0.06s = 16.7Hz. 20Hz 를 넘기면 귀가 개별 사건이 아니라 하나의 버즈로 융합한다.
   // 통상 구간 상한(9발/초 = 111ms)의 절반보다 작아서 x1 통상 플레이에서는 드롭이 0 이다.
   shot: {
@@ -7279,8 +7275,7 @@ let artTime = 0;
 function artHash(x, y, salt = 0) {
   return ((x * 73856093) ^ (y * 19349663) ^ (salt * 83492791)) >>> 0;
 }
-function paintedTerrain() {
-  const motif = stageTheme().motif;
+function terrainFamily(motif) {
   const families = {
     grass:'grassland', forest:'grassland', roots:'grassland', garden:'grassland',
     canyon:'canyon', terrace:'canyon', gorge:'canyon', dusk:'canyon',
@@ -7289,7 +7284,11 @@ function paintedTerrain() {
     fortress:'fortress', chains:'fortress', menhir:'wasteland', quarry:'wasteland',
     icefall:'alpine', rampart:'fortress', lattice:'ruins', ash:'wasteland', cistern:'ruins',
   };
-  const family = families[motif];
+  return families[motif];
+}
+function paintedTerrain() {
+  const motif=stageTheme().motif;
+  const family=terrainFamily(motif);
   const ground = spriteAssets.get('terrain-' + family);
   const road = spriteAssets.get('terrain-road');
   const tint = {forest:'#74956b18', roots:'#59451c25', garden:'#76a96c18',
@@ -7339,6 +7338,142 @@ function drawStageBackdrop() {
   ctx.fillStyle = '#00000038';
   ctx.fillRect(ox - 4, oy + 5, CFG.BOARD_W * cell + 8, CFG.BOARD_H * cell + 3);
 }
+
+// ── 빠른 배치 ─────────────────────────────────────────────────
+// 선택 상태는 입력 전용이다. 저장·복원, 일시정지, 분기 선택, 판 전환 때 초기화한다.
+let quickKind=null, lastBreach=null;
+const coverageCache=new Map();
+function dockRects() {
+  const n=state.deck.length, gap=6;
+  const w=(view.w-24-(n-1)*gap)/n;
+  return state.deck.map((k,i)=>({k,x:12+i*(w+gap),y:view.h-116,w,h:49}));
+}
+function coverageScore(kind,gx,gy) {
+  const key=[state.stage,kind,gx,gy].join('/');
+  if (coverageCache.has(key)) return coverageCache.get(key);
+  const t={kind,gx,gy,star:1}, range=towerRange(t);
+  // 정사각 사거리 안을 지나는 길이를 각 갈래에서 따로 잰다.
+  // 사각지대가 적은 자리를 우선하고 조폐소는 공격에 좋은 자리를 비워 둔다.
+  const lengths=lanes.map((lane,i)=>{
+    let d=0;
+    for(let at=0;at<lane.len;at+=.5){
+      const p=posAt(at,i);
+      if(p.x<0 || p.x>=CFG.BOARD_W || p.y<0 || p.y>=CFG.BOARD_H) continue;
+      if(distTo(t,p)<=range) d+=.5;
+    }
+    return d;
+  });
+  const score=lengths.reduce((a,b)=>a+b,0)/lengths.length + Math.min(...lengths)*.8;
+  const value=kind==='mint'?-score:score;
+  coverageCache.set(key,value);
+  return value;
+}
+function buildOptions(kind) {
+  const occ=occupancy(), cells=[];
+  let pick=null;
+  for(let gy=firstOpenRow();gy<CFG.BOARD_H;gy++){
+    for(let gx=0;gx<CFG.BOARD_W;gx++){
+      if(!canPlace(gx,gy,1,occ)) continue;
+      const score=coverageScore(kind,gx,gy);
+      const item={gx,gy,score};
+      cells.push(item);
+      if(!pick || score>pick.score) pick=item;
+    }
+  }
+  return {cells,pick};
+}
+function selectQuickSlot(kind) {
+  if(!state.deck.includes(kind) || state.paused || state.picker || state.choice || !mergeAllowed()) return;
+  if(quickKind===kind) {quickKind=null; return;}
+  if(state.gold<summonCost()) return toast('골드 부족 · 소환 비용 '+summonCost()+'G');
+  if(!buildOptions(kind).pick) return toast('빈칸이 없습니다');
+  state.selected=null;
+  quickKind=kind;
+}
+function placeQuick(c) {
+  if(!quickKind || !state.deck.includes(quickKind) || state.paused || state.picker || state.choice || !mergeAllowed()) return;
+  if(!c) {quickKind=null; return;}
+  if(state.gold<summonCost()) {quickKind=null; return toast('골드 부족');}
+  if(!canPlace(c.gx,c.gy,1,occupancy())) return toast('표시된 빈칸을 선택하세요');
+  summon(quickKind,c.gx,c.gy);
+  quickKind=null;
+}
+function drawBuildTiles() {
+  if(state.paused || state.picker || state.choice || !mergeAllowed()) return;
+  const c=view.cell;
+  if (!quickKind && state.phase!=='build') return;
+  const occ=occupancy();
+  const guide=quickKind && buildOptions(quickKind).pick;
+  ctx.save();
+  for(let gy=firstOpenRow();gy<CFG.BOARD_H;gy++){
+    for(let gx=0;gx<CFG.BOARD_W;gx++){
+      if(!canPlace(gx,gy,1,occ)) continue;
+      const {x,y}=cellToPx(gx,gy);
+      const best=guide && guide.gx===gx && guide.gy===gy;
+      const b=quickKind?2:1.5;
+      const tint=best?'#ffcd5d7a':quickKind?'#4cf2c038':'#e0ffcb10';
+      const rim=best?'#ffed90':quickKind?'#6dedc1':'#e5ffda40';
+      slab(x+b,y+b,c-2*b,c-2*b,tint,rim,Math.min(6,c*.12));
+      if (best) {
+        diamond(x+c/2,y+c/2,c*.28,'#2f3022');
+        diamond(x+c/2,y+c/2,c*(reduceMotion ? .19 : .18+.04*Math.sin(frameNow/210)),ink.gold);
+        diamond(x+c/2,y+c/2,c*.07,ink.bright);
+      } else if (quickKind || !state.towers.length) {
+        ctx.fillStyle=quickKind?'#a9ffe4':'#f2ffdf8c';
+        const l=Math.max(3,Math.round(c*.105));
+        ctx.fillRect(x+c/2-l,y+c/2-1,2*l,2);
+        ctx.fillRect(x+c/2-1,y+c/2-l,2,2*l);
+      }
+    }
+  }
+  ctx.restore();
+}
+// 준비 중에만 진행 방향을 표시한다. 겹치는 길에는 같은 화살표를 여러 번 그리지 않는다.
+function drawRoutes() {
+  if(state.phase!=='build' || state.picker || state.choice || state.paused) return;
+  const c=view.cell, seen=new Set();
+  const t=reduceMotion?0:(frameNow/1600)%1;
+  ctx.save();
+  ctx.lineCap='round'; ctx.lineJoin='round';
+  for(const [i,lane] of lanes.entries()){
+    const short=!!STAGES[state.stage].laneTuning?.[i];
+    const color=short?'#ff955e':'#ffedb6';
+    for(let d=.5+t*3;d<lane.len;d+=3){
+      const p=posAt(d,i), e=posAt(d+.08,i);
+      const key=Math.round(p.x)+','+Math.round(p.y);
+      if(seen.has(key) && !short) continue;
+      seen.add(key);
+      const {x,y}=cellToPx(p.x+.5,p.y+.5);
+      const s=Math.min(5,c*.115);
+      ctx.save(); ctx.translate(x,y); ctx.rotate(Math.atan2(e.y-p.y,e.x-p.x));
+      ctx.globalAlpha=short ? .95 : .58;
+      ctx.beginPath(); ctx.moveTo(-s*.6,-s);ctx.lineTo(s*.45,0);ctx.lineTo(-s*.6,s);
+      ctx.strokeStyle='#39291c';ctx.lineWidth=4;ctx.stroke();
+      ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+function drawBuildFlash(t) {
+  if (reduceMotion || t.placedAt===undefined) return;
+  const u=(frameNow-t.placedAt)/(t.star>1?690:380);
+  if(u<0 || u>=1) return;
+  const {x,y}=towerCenterPx(t), c=view.cell*towerFootprint(t);
+  ctx.save();
+  ctx.globalAlpha=1-u;
+  const size=c*(.6+.55*u);
+  ctx.lineWidth=2.5*(1-u)+.5;
+  ctx.strokeStyle=t.star===1?ink.mint:ink.gold;
+  roundRect(x-size/2,y-size/2,size,size,size*.2);ctx.stroke();
+  for(let i=0;i<8;i++) {
+    const a=i*Math.PI/4+u*.5;
+    diamond(x+Math.cos(a)*size*.65,y+Math.sin(a)*size*.65-u*6,2.6*(1-u)+.5,i%2?ink.gold:ink.bright);
+  }
+  if(t.star>1) label('★ '+t.star,x,y-c*.25-u*c*.6,16,ink.gold,850,'center');
+  ctx.restore();
+}
+
 
 function drawBoard() {
   const { cell, ox, oy } = view;
@@ -7470,7 +7605,7 @@ function drawBoard() {
 
   // 잠긴 행은 어둡게 덮는다
   if (open > 0) {
-    ctx.fillStyle = 'rgba(13,17,23,0.62)';
+    ctx.fillStyle = 'rgba(9,20,31,0.45)';
     ctx.fillRect(ox, oy, cell * CFG.BOARD_W, cell * open);
   }
 
@@ -7486,16 +7621,12 @@ function drawBoard() {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const next = nextUnlockWave();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#6e7681';
-    ctx.font = '600 12px system-ui, sans-serif';
-    ctx.fillText(
-      next === null ? '잠김' : `웨이브 ${next} 클리어 시 개방`,
-      ox + cell * CFG.BOARD_W / 2, oy + open * cell / 2);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
+    if (state.phase==='build') {
+      const next=nextUnlockWave(), mx=ox+cell*CFG.BOARD_W/2, my=oy+open*cell/2;
+      slab(mx-78,my-12,156,24,'#0c1923dc','#627278',9);
+      badgeIcon('lock',mx-61,my,'#a1b5bf');
+      label(next===null?'잠김':'웨이브 '+next+' 방어 후 개방',mx+9,my,11.5,ink.bright,600,'center');
+    }
   }
 
   // 관문. 레인마다 하나씩이고, 겹치면 한 번만 그려진다(gateLines 가 접는다).
@@ -8123,32 +8254,29 @@ function drawParticles() {
 // 3웨이브 앞까지 예고. 지금 최적인 빌드가 곧 무력화된다는 걸
 // 미리 보여주는 게 이 게임의 결정 구조라서 항상 화면에 띄운다.
 function drawForecast() {
-  const start = state.wave + 1;
-  const colW = view.w / 3;
-  ctx.textBaseline = 'top';
-
-  for (let i = 0; i < 3; i++) {
-    const w = start + i;
-    if (w > CFG.WAVE_MAX) break;
-    const groups = waveGroups(w);
-    const x = colW * i + 12;
-
-    ctx.fillStyle = i === 0 ? '#e6edf3' : '#6e7681';
-    ctx.font = `${i === 0 ? '700 ' : ''}11px system-ui, sans-serif`;
-    ctx.fillText(`w${w}`, x, 88);
-
-    let gx = x + 26;
-    for (const [kind, count] of groups) {
-      const d = ENEMY[kind];
-      ctx.fillStyle = i === 0 ? d.color : d.color + '99';
-      ctx.font = '700 12px system-ui, sans-serif';
-      ctx.fillText(d.tag, gx, 87);
-      gx += 13;
-      ctx.fillStyle = i === 0 ? '#8b949e' : '#484f58';
-      ctx.font = '11px system-ui, sans-serif';
-      ctx.fillText(String(count), gx, 88);
-      gx += ctx.measureText(String(count)).width + 7;
-    }
+  const rects=forecastRects(), n=rects.length;
+  if(n<=0) {
+    label('마지막 웨이브',view.w/2,100,14,ink.gold,750,'center');
+    return;
+  }
+  const cw=rects[0].w;
+  for(let i=0;i<n;i++){
+    const w=rects[i].wave, groups=waveGroups(w);
+    const x=rects[i].x, elite=groups.some(([k])=>k==='elite');
+    const c=elite?'#ffae87':i===0?ink.mint:ink.soft;
+    slab(x,79,cw,36,elite?'#422a2a':i===0?'#173c39':'#192e3b',elite?'#96534d':i===0?'#327365':'#2c424f',8);
+    const count=groups.length, span=(cw-8)/count;
+    label((i===0?(state.phase==='build'?'이번   ':'다음   '):'')+'W'+w,x+cw/2,88,10.5,c,700,'center');
+    groups.forEach(([kind,no],j)=>{
+      const d=ENEMY[kind], cx=x+4+(j+.5)*span;
+      if(span>=49) {
+        const l=cx-(span>75?32:21);
+        drawSprite(kind,d.color,l+8,104,18);
+        label((span>75?d.name:'')+' '+no,l+18,105,11.5,ink.bright,650);
+      } else {
+        label(d.tag+no,cx,105,11,d.color,750,'center',span-1);
+      }
+    });
   }
 }
 
@@ -8158,7 +8286,7 @@ function drawLifeHearts() {
   const size = Math.min(14, (view.w - 32 - 78 - gap * (hearts.length - 1)) / hearts.length);
   ctx.save();
   hearts.forEach((fill, i) => {
-    const x = 16 + i * (size + gap), y = 44;
+    const x = 16 + i * (size + gap), y = 33;
     const shape = () => {
       ctx.beginPath();
       [[0,2],[2,0],[4,0],[6,2],[8,0],[10,0],[12,2],[12,5],[6,11],[0,5]].forEach(([px,py], j) => {
@@ -8176,93 +8304,45 @@ function drawLifeHearts() {
   });
   ctx.textAlign = 'right'; ctx.font = '700 11px system-ui, sans-serif';
   ctx.fillStyle = state.life <= 5 ? '#ff7279' : '#ffb6ca';
-  ctx.fillText(`체력 ${Math.max(0, state.life)}/${CFG.START_LIFE}`, view.w - 16, 44);
+  ctx.fillText(`체력 ${Math.max(0, state.life)}/${CFG.START_LIFE}`, view.w - 14, 33);
   ctx.restore();
 }
 
 function drawHud() {
-  ctx.textBaseline = 'top';
-  ctx.fillStyle = '#0d1117';
-  ctx.fillRect(0, 0, view.w, HUD_TOP - 4);
-
-  // 최상단 진행 바
-  if (state.phase === 'build') {
-    ctx.fillStyle = '#21262d';
-    ctx.fillRect(0, 0, view.w, 3);
-    ctx.fillStyle = '#58a6ff';
-    if (state.wave > 0) ctx.fillRect(0, 0, view.w * (1 - state.timer / CFG.WAVE_GAP), 3);
-  } else if (state.phase === 'wave') {
-    const total = state.spawnQueue.length + state.enemies.length;
-    ctx.fillStyle = '#21262d';
-    ctx.fillRect(0, 0, view.w, 3);
-    ctx.fillStyle = '#f85149';
-    ctx.fillRect(0, 0, view.w * (state.enemies.length / Math.max(1, total)), 3);
-  }
-
-  ctx.fillStyle = '#e6edf3';
-  ctx.font = '700 20px system-ui, sans-serif';
-  const title = `웨이브 ${state.wave}`;
-  const titleW = ctx.measureText(title).width;   // 폰트를 바꾸기 전에 재야 한다
-  ctx.fillText(title, 16, 16);
-  ctx.fillStyle = '#6e7681';
-  ctx.font = '13px system-ui, sans-serif';
-  ctx.fillText(`/ ${CFG.WAVE_MAX}`, 16 + titleW + 8, 23);
-
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#e3b341';
-  ctx.font = '700 18px system-ui, sans-serif';
-  ctx.fillText(`${state.gold} G`, view.w - 16, 16);
-  ctx.fillStyle = '#7ee787';
-  ctx.font = '13px system-ui, sans-serif';
-  ctx.fillText(`정수 ${state.essence}`, view.w - 16, 66);
-  ctx.textAlign = 'left';
-
-  ctx.fillStyle = '#8b949e';
-  ctx.font = '13px system-ui, sans-serif';
-  ctx.fillText(
-    state.phase !== 'build' ? `남은 적 ${state.enemies.length + state.spawnQueue.length}`
-      : state.wave === 0 ? '준비되면 시작을 누른다'
-      : `다음 웨이브까지 ${state.timer.toFixed(1)}s`,
-    16, 66);
-
+  const w=view.w,h=view.h, build=state.phase==='build';
+  const remain=state.spawnQueue.length+state.enemies.length;
+  const wave=Math.min(CFG.WAVE_MAX,state.wave+(build?1:0));
+  const total=waveGroups(wave).reduce((s,[,n])=>s+n,0);
+  const progress=build?state.wave===0?0:1-state.timer/CFG.WAVE_GAP:1-remain/Math.max(1,total);
+  const top=gradient(0,0,0,HUD_TOP,['#162c3c',ink.base]);
+  ctx.fillStyle=top;ctx.fillRect(0,0,w,HUD_TOP);
+  ctx.fillStyle=ink.rim;ctx.fillRect(0,HUD_TOP-3,w,3);
+  ctx.fillStyle=build?ink.mint:ink.gold;ctx.fillRect(0,HUD_TOP-3,w*Math.max(0,progress),3);
+  label(num2(state.stage+1)+'  '+STAGES[state.stage].name,13,16,14,ink.bright,750);
+  diamond(w-144,16,7,'#38b9a1'); diamond(w-144,15,4,'#c3ffdf');
+  label('정수 '+state.essence,w-133,16,12,ink.mint,700);
+  slab(w-89,4,77,24,'#3c3429','#645037',8);
+  label(state.gold+' G',w-50,16,14,ink.gold,800,'center',69);
+  ctx.textBaseline='top'; ctx.textAlign='left';
   drawLifeHearts();
+  label('웨이브 '+wave,12,61,17,ink.bright,800);
+  label('/ '+CFG.WAVE_MAX,wave>=10?102:91,62,13,ink.soft,650);
+  const status=build?(state.wave?'자동 시작  '+Math.ceil(state.timer)+'초':'배치 준비'):'남은 적  '+remain;
+  label(status,w-13,61,13,build?ink.mint:ink.gold,750,'right');
   drawForecast();
-
-  for (const b of buttons) {
-    const on = b.enabled();
-    const k = b.kind ? KINDS[b.kind] : null;
-
-    ctx.fillStyle = on ? (b.quiet ? '#21262d' : '#1f2a20') : '#181d24';
-    ctx.strokeStyle = on ? (k ? k.color : b.quiet ? '#30363d' : '#238636') : '#262c35';
-    ctx.lineWidth = 1.5;
-    roundRect(b.x, b.y, b.w, b.h, 10);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    if (k) {
-      ctx.fillStyle = on ? k.color : '#484f58';
-      ctx.font = '700 20px system-ui, sans-serif';
-      ctx.fillText(k.tag, b.x + b.w / 2, b.y + 20);
-      ctx.fillStyle = on ? '#8b949e' : '#484f58';
-      ctx.font = '11px system-ui, sans-serif';
-      ctx.fillText(b.sub(), b.x + b.w / 2, b.y + b.h - 15);
-    } else if (b.icon) {
-      drawBtnIcon(b.icon(), b.x + b.w / 2, b.y + b.h / 2, on ? '#c9d1d9' : '#6e7681');
-    } else {
-      ctx.fillStyle = on ? '#c9d1d9' : '#6e7681';
-      ctx.font = '600 14px system-ui, sans-serif';
-      ctx.fillText(b.label(), b.x + b.w / 2, b.y + b.h / 2);
-    }
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
+  const floor=h-HUD_BOTTOM;
+  ctx.fillStyle=ink.base; ctx.fillRect(0,floor,w,HUD_BOTTOM);
+  ctx.fillStyle='#35505c';ctx.fillRect(0,floor,w,1);
+  for(const [i,b] of buttons.entries()){
+    const mode=i===0 && build?'gold':b.enabled()?'plain':'off';
+    let str=b.label();
+    if(i===0) str=build?(state.wave===0?'첫 웨이브 시작':'지금 시작'):'방어 중   ·   '+remain+'마리';
+    command(b,str,mode,i===0?16:i<3?15:13);
+    if(b.icon) drawBtnIcon(b.icon(),b.x+b.w/2,b.y+b.h/2,ink.bright);
   }
-
   drawToast();
 }
 
-// 일시정지/재개 아이콘. 폰트 글리프를 안 쓰고 도형으로 찍는다.
 function drawBtnIcon(name, cx, cy, color) {
   ctx.fillStyle = color;
   if (name === 'play') {
@@ -8279,18 +8359,17 @@ function drawBtnIcon(name, cx, cy, color) {
 }
 
 function drawToast() {
-  if (!state.toast) return;
-  ctx.globalAlpha = Math.min(1, state.toast.t / 0.4);
-  ctx.fillStyle = '#f85149';
-  ctx.font = '600 15px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-  ctx.fillText(state.toast.text, view.w / 2, view.h - HUD_BOTTOM - 26);
-  ctx.textAlign = 'left';
-  ctx.globalAlpha = 1;
+  if(!state.toast) return;
+  const text=state.toast.text;
+  const w=Math.min(view.w-20,Math.max(132,32+text.length*13));
+  const y=state.phase==='deck'||state.phase==='stage'?view.h-115:view.h-HUD_BOTTOM-37;
+  ctx.save();
+  ctx.globalAlpha=Math.min(1,state.toast.t/.3);
+  slab((view.w-w)/2,y,w,32,'#09202af5','#c39b57',12);
+  label(text,view.w/2,y+16,13,ink.gold,700,'center',w-18);
+  ctx.restore();
 }
 
-// 드래그 중인 타워와 합성 가능한 상대를 표시한다.
 function drawDrag() {
   if (!drag || !drag.moved) return;
   const from = state.towers.find(t => t.id === drag.id);
@@ -8439,6 +8518,7 @@ function towerCenterPx(t) {
 }
 
 function drawTutorial() {
+  if(quickKind) return;
   if (tuteMerged) return;
   // **안내는 준비 단계에만.** 합성 자체는 웨이브 중에도 되지만(#40) 첫 합성을
   // 가르치는 링을 전투 한복판에 띄울 이유가 없다 — 적이 흐르는 화면에서 파란 링이
@@ -8543,10 +8623,10 @@ function drawTutorial() {
   ctx.fillText('드래그로 합성', bx + bw / 2, by + 11);
   ctx.fillStyle = '#c9d1d9';
   ctx.font = '12px system-ui, sans-serif';
-  ctx.fillText('같은 타워를 다른 타워 위로 끌어 놓으면', bx + bw / 2, by + 31);
+  ctx.fillText('같은 종류와 성급의 타워끼리 겹치면', bx + bw / 2, by + 31);
   ctx.fillStyle = '#8b949e';
   ctx.font = '12px system-ui, sans-serif';
-  ctx.fillText('성급이 오릅니다 · 웨이브 사이에만', bx + bw / 2, by + 31 + 15);
+  ctx.fillText('성급이 오릅니다 · 전투 중에도 가능', bx + bw / 2, by + 31 + 15);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.restore();
@@ -8570,29 +8650,31 @@ function drawInfoPanel(y, w, h) {
 }
 
 function drawDeck() {
-  const y = belowBoardY();
-  const pad = 16;
-  drawInfoPanel(y - 8, Math.min(view.w - 16, 44 + state.deck.length * 42), 36);
-  ctx.textBaseline = 'top';
-  ctx.fillStyle = '#c9d6e2';
-  ctx.font = '600 12px system-ui, sans-serif';
-  ctx.fillText('덱', pad, y + 5);
-
-  let x = pad + 26;
-  for (const k of state.deck) {
-    const n = state.towers.filter(t => t.kind === k).length;
-    drawSprite(k, KINDS[k].color, x + 8, y + 9, 20);
-    ctx.fillStyle = '#f0f6fc';
-    ctx.font = '600 12px system-ui, sans-serif';
-    ctx.fillText(String(n), x + 22, y + 5);
-    x += 42;
+  const y=view.h-HUD_BOTTOM, cost=summonCost(), enough=state.gold>=cost;
+  let tip='타워를 고른 뒤 빈칸을 탭';
+  if(quickKind) tip=KINDS[quickKind].name+' 배치   ·   ◆ 추천 위치';
+  else if(state.towers.length) {
+    const pair=mergeablePair();
+    tip=pair?'같은 타워를 겹쳐 합성':state.wave===0?'같은 타워 2개로 합성':'빈칸 탭 또는 타워 선택';
+  }
+  label(tip,13,y+17,12.5,quickKind?ink.gold:ink.soft,650,'left',view.w-122);
+  label('소환 '+cost+' G',view.w-13,y+17,13,enough?ink.gold:'#ff9485',750,'right');
+  for (const r of dockRects()) {
+    const {x,y,w,h,k}=r, on=k===quickKind, t=KINDS[k];
+    const built=state.towers.filter(a=>a.kind===k).length;
+    const color=on?ink.gold:enough?ink.bright:ink.quiet;
+    slab(x,y,w,h,on?'#443825':ink.panel,on?ink.gold:ink.rim,9);
+    const icon=Math.max(24,Math.min(w-60,43));
+    drawSprite(k,t.color,x+icon/2+5,y+h/2,icon);
+    label(t.name,x+icon+10,y+16,12.5,color,750);
+    label(on?'취소':'보유 '+built,x+icon+10,y+34,11,on?ink.gold:ink.soft,600);
   }
 }
 
 function drawInfo() {
   const t = selectedTower();
   if (!t) { drawDeck(); return; }
-  const y = belowBoardY() - 5;
+  const y = view.h - HUD_BOTTOM + 8;
   const pad = 16;
   drawInfoPanel(y - 6, view.w - 16, 52);
   const k = KINDS[t.kind];
@@ -8643,7 +8725,7 @@ function drawChoice() {
   if (!state.choice) return;
   const rects = choiceRects();
   if (!rects.length) return;
-  ctx.fillStyle = 'rgba(13,17,23,0.88)';
+  ctx.fillStyle = 'rgba(7,20,28,0.92)';
   ctx.fillRect(0, 0, view.w, view.h);
 
   const c = state.choice;
@@ -8651,14 +8733,14 @@ function drawChoice() {
   const t = state.towers.find(v => v.id === c.towerId);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  ctx.fillStyle = '#e6edf3';
+  ctx.fillStyle = ink.gold;
   ctx.font = '700 17px system-ui, sans-serif';
   fitText(
     inherit
       ? `${t ? KINDS[t.kind].name : ''} ★${c.tier}  어느 쪽을 물려받을까`
       : `${t ? KINDS[t.kind].name : ''} ★${c.tier}  분기 선택`,
     view.w / 2, rects[0].y - 46, view.w - 24, 17);
-  ctx.fillStyle = '#6e7681';
+  ctx.fillStyle = ink.soft;
   fitText(
     inherit ? '합친 두 타워의 분기가 달랐다. 남길 쪽을 고른다'
             : '정수를 쓰면 나중에 다시 고를 수 있다',
@@ -8666,15 +8748,15 @@ function drawChoice() {
 
   for (const r of rects) {
     const info = choiceLabel(r.opt);
-    ctx.fillStyle = '#161b22';
-    ctx.strokeStyle = '#30363d';
+    ctx.fillStyle = ink.panel;
+    ctx.strokeStyle = '#ac9463';
     ctx.lineWidth = 1.5;
     roundRect(r.x, r.y, r.w, r.h, 12);
     ctx.fill();
     ctx.stroke();
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#e6edf3';
+    ctx.fillStyle = ink.gold;
     ctx.font = '700 16px system-ui, sans-serif';
     const badgeX = r.x + r.w - 27, badgeY = r.y + 27;
     if (c.tier === 7 && !inherit) drawTraitBadge(r.opt, badgeX, badgeY, 12);
@@ -8683,7 +8765,7 @@ function drawChoice() {
       drawTowerTech({ ...chain, star: chain.b5 ? 5 : 3 }, badgeX, badgeY, 12);
     }
     fitText(info.name, r.x + 18, r.y + 18, r.w - 70, 16);
-    ctx.fillStyle = '#8b949e';
+    ctx.fillStyle = ink.soft;
     // 줄임말을 풀어 쓰면 한 줄로는 안 들어간다. 안 접으면 카드 밖으로 흘러 나가서
     // 뒷부분이 통째로 안 읽힌다. 물려받기 카드는 줄기마다 한 줄씩 필요해서 더 준다.
     ctx.font = '13px system-ui, sans-serif';
@@ -8729,6 +8811,7 @@ function render() {
 
   layoutButtons();
   drawStageBackdrop();
+  slab(view.ox-4,view.oy-4,view.cell*CFG.BOARD_W+8,view.cell*CFG.BOARD_H+8,'#08172233','#c0b781b3',6);
   // 경로 선과 보드 밖에서 들어오는 적이 보드 밖으로 새지 않게 잘라낸다.
   // 드래그 중인 타워는 손가락을 따라 보드 밖으로 나가야 하므로 클립 밖에서 그린다.
   ctx.save();
@@ -8741,10 +8824,12 @@ function render() {
   ctx.rect(view.ox, view.oy, view.cell * CFG.BOARD_W, view.cell * CFG.BOARD_H);
   ctx.clip();
   drawBoard();
+  drawRoutes();
+  drawBuildTiles();
   drawAuraFields();
   const heldTower = drag && !drag.moved && pressHeld(drag) ? state.towers.find(t => t.id === drag.id) : null;
   if (heldTower) drawRange(heldTower);
-  for (const t of state.towers) drawTower(t);
+  for (const t of state.towers) { drawTower(t); drawBuildFlash(t); }
   drawEffects();
   drawEnemies();
   drawCorpses();
@@ -8758,9 +8843,9 @@ function render() {
   drawTutorial();
   drawInfo();
   drawPicker();
+  drawChoice();
   drawPause();
   drawOverlay();
-  drawChoice();
 }
 
 // ── 일시정지 = 설명서 ────────────────────────────────────────
@@ -8800,15 +8885,16 @@ function pauseHelp() {
 
   return [
     { head: '조작', rows: [
-      { label: '빈 칸', text: '탭하면 둘레에 아이콘 셋이 뜬다. 밖을 누르면 취소' },
-      { label: '소환', text: '아이콘을 한 번 탭하면 설치. 꾹 누르면 사거리만 확인하고, 떼면 취소' },
-      { label: '합성', text: '타워를 같은 종류·같은 성급 타워 위로 끌어 놓는다. 웨이브 사이에만 된다' },
+      { label: '빈 칸', text: '탭하면 소환 메뉴가 열린다. 바깥을 누르면 취소' },
+      { label: '소환', text: '아이콘을 탭하면 설치, 길게 누르면 사거리 확인' },
+      { label: '빠른 배치', text: '하단 타워 → 빈칸 탭. 금색 ◆는 추천 위치' },
+      { label: '합성', text: '같은 종류와 성급을 겹친다. 전투 중에도 가능' },
       { label: '합성값', text: '성급 x8 골드. 끌어서 올리면 값과 결과 자리가 먼저 보인다' },
-      { label: '분기', text: '3·5·7성에서 고른다. 분기가 다른 둘을 합치면 어느 쪽을 남길지 묻는다' },
+      { label: '분기', text: '3·5·7성에서 선택. 합성할 때 남길 분기를 고른다' },
       { label: '타워', text: '꾹 누르는 동안 사거리 확인. 짧게 탭하면 정보·판매·분기 재선택' },
       { label: '보내기', text: '기다리지 않고 다음 웨이브를 지금 부른다. 보상은 없다' },
-      { label: '배속', text: 'x1 · x2 · x4. 빨리 돌려도 맞고 안 맞고는 달라지지 않는다' },
-      { label: '정지', text: '지금 이 화면. 적도 타워도 멈추고, 판은 만질 수 없다' },
+      { label: '배속', text: '×1 · ×2 · ×4. 전투 결과에는 영향이 없다' },
+      { label: '정지', text: '계속하기를 누르면 멈춘 지점부터 다시 시작' },
     ] },
     { head: '내 덱', rows: deck.map(k => ({
       label: KINDS[k].name,
@@ -8818,13 +8904,13 @@ function pauseHelp() {
         : KINDS[k].how,
     })) },
     { head: '알아두면 좋은 것', rows: [
-      { label: '골드', text: '한 웨이브 안에서 소환할수록 값이 2G씩 오른다. 웨이브가 넘어가면 다시 내려간다' },
+      { label: '골드', text: '소환마다 2G씩 비싸지고 다음 웨이브에 할인된다' },
       { label: '정수', text: '7웨이브마다 1개. 이미 고른 분기를 다시 고를 때 쓴다' },
-      { label: '자리', text: '5성부터 타워가 2x2를 먹는다. '
+      { label: '자리', text: '5성부터 조폐소 외에는 2×2칸을 쓴다. '
         + (next === null ? '보드는 더 열리지 않는다' : `잠긴 행은 웨이브 ${next} 클리어 때 두 행 열린다`) },
-      { label: '오라', text: '실선 원은 상시 효과 범위, 점선은 사격 사거리다' },
+      { label: '오라', text: '실선은 오라 범위, 점선은 사격 사거리다' },
       { label: '정예', text: '큰 빨간 적은 빙결 면역. 연쇄 빙결·불굴로도 얼지 않지만 감속은 통한다' },
-      { label: '예고', text: '위쪽에 다음 3웨이브 편성이 보인다. 지금 최적인 빌드가 곧 무력화된다' },
+      { label: '예고', text: '상단 예고를 누르면 적의 특성과 대처법을 볼 수 있다' },
     ] },
   ];
 }
@@ -8881,209 +8967,178 @@ function exitRun() {
   restart();
 }
 
-// 배치를 미리 재 본다. 화면 높이가 제각각이라 그려 보기 전에는 넘치는지 알 수 없다.
-function pausePlan(sections, panelW, s) {
-  const labelW = Math.round(54 * s);
-  const lineH = Math.round(15 * s);
-  const items = [];
-  let h = 0;
-
-  items.push({ t: 'title', y: h, f: 22 * s }); h += Math.round(29 * s);
-  items.push({ t: 'sub', y: h, f: 12 * s }); h += Math.round(25 * s);
-  // ── 누를 수 있는 것 셋은 절(section) 밖이고 예산에 반드시 들어간다 ──────────
-  // 절 안에 넣으면 아래의 「안 들어가면 뒤에서부터 버린다」 로직에 걸려서 하필 작은
-  // 화면 — 흔들림이 제일 거슬리는 기기 — 에서 사라진다. 나가기는 **이 판의 유일한
-  // 출구**라(#74) 더더욱 사라지면 안 된다. 예산에 안 넣으면 마지막 절이 화면 밖이다.
-  //
-  // **셋을 한 줄의 버튼으로 묶는다(#116).** 전에는 셋 다 화면 폭을 꽉 채운 글줄이라
-  // 위아래의 읽기 전용 설명과 생김새가 같았다 — 「여기를 누르면 바뀝니다」를 글자로
-  // 적어 놓고도 신고가 「뭘 누를 수 있는지 모르겠다」였다. 글자로 적는 대신 **모양을
-  // 다르게** 한다. 한 줄에 셋을 나란히 두면 세로도 81 → 66 으로 줄어 작은 화면에서
-  // 절이 하나 더 산다.
-  items.push({ t: 'btns', y: h, f: 11.5 * s }); h += Math.round(52 * s);   // 버튼 44 + 아래 여백 8
-  // 나가면 무엇을 잃는가. **버튼 안에 못 넣는다** — 문장이라 셋으로 나눈 칸에 안
-  // 들어간다. 버튼 바로 아래 한 줄로 두어 누르기 전에 읽히게 한다.
-  items.push({ t: 'exitnote', y: h, f: 11 * s }); h += Math.round(20 * s);
-
-  for (let i = 0; i < sections.length; i++) {
-    if (i) h += Math.round(13 * s);
-    items.push({ t: 'head', y: h, f: 12 * s, text: sections[i].head });
-    h += Math.round(21 * s);
-    const rows = sections[i].rows;
-    for (let j = 0; j < rows.length; j++) {
-      if (j) h += Math.round(7 * s);
-      ctx.font = `${11.5 * s}px system-ui, sans-serif`;
-      const lines = wrapLines(rows[j].text, panelW - labelW);
-      items.push({ t: 'row', y: h, r: rows[j], lines, f: 11.5 * s, labelW, lineH });
-      h += lines.length * lineH;
-    }
-  }
-
-  h += Math.round(24 * s);
-  items.push({ t: 'foot', y: h, f: 12 * s });
-  h += Math.round(14 * s);
-  return { items, h, s };
+// 조작과 적 편성은 일시정지 안에 모은다. 배치는 가리고 시간은 흐르지 않는다.
+const enemyAdvice={
+  grunt:'길이 꺾이는 곳에 오라를 두면 오래 맞는다.',
+  armored:'방어력이 높다. 방어력을 깎거나 마법으로 공격하자.',
+  warded:'마법 저항이 높다. 물리 공격을 집중하자.',
+  swift:'빠르게 달린다. 입구에서 감속시키고 긴 사거리로 잡자.',
+  regen:'체력이 회복된다. 재생을 억제하거나 공격을 집중하자.',
+  immune:'약화 효과에 강하다. 직접 공격 타워를 강화하자.',
+  swarm:'여럿이 몰려온다. 범위 공격이나 관통이 유리하다.',
+  elite:'빙결이 통하지 않는다. 감속과 집중 공격으로 저지하자.',
+};
+let pauseTab=0, scoutWave=1;
+function forecastRects() {
+  const n=Math.min(3,CFG.WAVE_MAX-state.wave);
+  if(n<=0) return [];
+  const w=(view.w-24-6*(n-1))/n;
+  return Array.from({length:n},(_,i)=>({x:12+i*(w+6),y:77,w,h:41,wave:state.wave+i+1}));
 }
-
+function pauseLayout() {
+  const {w,h}=view;
+  const tight=h<550;
+  const panelW=w-28, top=Math.max(9,Math.min(55,(h-600)/4));
+  const by=top+48, ty=by+(tight?78:90);
+  const row=(y,n,h)=>Array.from({length:n},(_,i)=>{
+    const width=(panelW-6*(n-1))/n;
+    return {x:14+i*(width+6),y,w:width,h};
+  });
+  const waves=Array.from({length:4},(_,i)=>state.wave+i).filter(v=>v>0 && v<=CFG.WAVE_MAX);
+  return {top,buttons:row(by,3,44),tabs:row(ty,4,38),
+    waves:row(ty+49,waves.length,34).map((r,i)=>({...r,wave:waves[i]})),
+    start:ty+49, bottom:h-68, resume:{x:14,y:h-59,w:panelW,h:44}};
+}
+function inspectForecast(wave) {
+  if(!mergeAllowed() || state.picker || state.choice || state.paused) return;
+  togglePause();
+  pauseTab=3; scoutWave=wave;
+}
+function pauseTap(px,py) {
+  const on=r=>inBox(r,px,py);
+  const l=pauseLayout();
+  if(on(exitRunRect)) {exitRunTap(); return;}
+  exitArmed=false;
+  if(on(shakeToggleRect)) {toggleShake(); return;}
+  if(on(soundToggleRect)) {toggleSound(); return;}
+  const tab=l.tabs.findIndex(on);
+  if(tab>=0) {pauseTab=tab;return;}
+  if(pauseTab===3) {
+    const wave=l.waves.find(on);
+    if(wave) {scoutWave=wave.wave;return;}
+  }
+  if(on(l.resume) || py<l.top) togglePause();
+}
 function drawPause() {
-  if (!state.paused) return;
-
-  // 거의 불투명하게 덮는다. 반투명으로 두면 뒤의 판이 읽혀서 "멈춘 김에
-  // 어디에 놓을지 계산하는" 화면이 된다 — 그게 정지를 공짜 이득으로 만든다.
-  ctx.fillStyle = 'rgba(13,17,23,0.95)';
-  ctx.fillRect(0, 0, view.w, view.h);
-
-  const pad = 18;
-  const panelW = view.w - pad * 2;
-  const top = 26, avail = view.h - top - 26;
-
-  // 다 넣고 줄여 보다가, 그래도 안 되면 뒤쪽 절을 버린다. 앞쪽(조작·내 덱)이
-  // 실제로 사람이 막히는 지점이라 버리는 건 항상 뒤에서부터다.
-  const sections = pauseHelp();
-  let plan = null;
-  for (let n = sections.length; n >= 1 && !plan; n--) {
-    for (const s of [1, 0.92, 0.85, 0.78]) {
-      const p = pausePlan(sections.slice(0, n), panelW, s);
-      if (p.h <= avail) { plan = p; break; }
+  if(!state.paused) return;
+  const {w,h}=view, p=pauseLayout(), x=14, width=w-28;
+  ctx.fillStyle=ink.base;ctx.fillRect(0,0,w,h);
+  panorama(0,0,w,Math.min(165,p.top+109));
+  label('일시정지',16,p.top+20,22,ink.bright,800);
+  drawGuideButton(p.top);
+  [shakeToggleRect,soundToggleRect,exitRunRect]=p.buttons;
+  const opts=[['화면 흔들림',shakeEnabled?'켜짐':'꺼짐'],['소리',soundEnabled?'켜짐':'꺼짐'],['판 나가기',exitArmed?'한 번 더':'나가기']];
+  p.buttons.forEach((r,i)=>{
+    const col=i===2?(exitArmed?'#ff9187':ink.gold):opts[i][1]==='켜짐'?ink.mint:ink.quiet;
+    slab(r.x,r.y,r.w,r.h,ink.panel,i===2 && exitArmed?col:ink.rim,9);
+    label(opts[i][0],r.x+r.w/2,r.y+13,12,ink.bright,700,'center');
+    label(opts[i][1],r.x+r.w/2,r.y+31,12,col,700,'center');
+  });
+  const noteY=p.buttons[0].y+61;
+  label(exitArmed?'한 번 더 누르면 나갑니다':'판 나가기',x,noteY,11.5,exitArmed?'#ffa588':ink.soft,650,'left',width*.42);
+  label(exitRunNote(),w-x,noteY,11.5,exitArmed?'#ffa588':ink.gold,600,'right',width*.56);
+  p.tabs.forEach((r,i)=>command(r,['조작','내 덱','규칙','적 정보'][i],i===pauseTab?'jade':'plain',13));
+  if(pauseTab===3) {
+    for (const r of p.waves) command(r,'W'+r.wave,scoutWave===r.wave?'jade':'plain',13);
+    const groups=waveGroups(scoutWave);
+    const top=p.start+45, line=Math.min(110,(p.bottom-top)/groups.length);
+    for (const [i,[k,n]] of groups.entries()) {
+      const y=top+i*line, d=ENEMY[k], icon=Math.min(54,line-10), tx=x+icon+14;
+      slab(x,y,width,line-5,ink.panel,ink.rim,10);
+      drawSprite(k,d.color,x+icon/2+7,y+(line-5)/2,icon);
+      label(d.name+'  × '+n,tx,y+line*.28,14,ink.bright,750);
+      label('통과 시 −'+d.leak,w-25,y+line*.28,11.5,'#ff9b9b',650,'right');
+      label(enemyAdvice[k],tx,y+line*.65,12.5,ink.soft,500,'left',w-tx-24);
     }
-  }
-  if (!plan) plan = pausePlan(sections.slice(0, 1), panelW, 0.78);
-
-  const y0 = top + Math.max(0, (avail - plan.h) / 2);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-
-  for (const it of plan.items) {
-    const y = y0 + it.y;
-    if (it.t === 'title') {
-      ctx.fillStyle = '#e6edf3';
-      ctx.font = `700 ${it.f}px system-ui, sans-serif`;
-      ctx.fillText('일시정지', pad, y);
-      drawGuideButton(y - 6);
-    } else if (it.t === 'sub') {
-      ctx.fillStyle = '#6e7681';
-      ctx.font = `${it.f}px system-ui, sans-serif`;
-      ctx.fillText('멈춰 있는 동안에는 배치도 합성도 되지 않습니다', pad, y);
-    } else if (it.t === 'btns') {
-      // ── 이 화면에서 누를 수 있는 것 전부 ────────────────────────
-      // 셋을 **한 분기에서 같이 그린다.** 따로 그리면 한쪽만 고쳐서 같은 줄인데
-      // 색·간격이 다른 화면이 나온다(전 세대에도 같은 주석이 있었다).
-      //
-      // 값은 **버튼 안 둘째 줄**이다. 라벨과 값을 가로로 붙이면 라벨 길이가 제각각이라
-      // (「화면 흔들림」 대 「소리」) 축소 배율에서 값이 라벨에 겹쳐 「화면 흔들림켜짐」이
-      // 된다 — 전 세대가 `measureText` 로 재서 붙이던 자리다. 세로로 쌓으면 그 계산이
-      // 통째로 없어진다.
-      const gap = Math.round(8 * plan.s);
-      const bh = Math.round(44 * plan.s);
-      const bw = (panelW - gap * 2) / 3;
-      const armed = exitArmed;
-      const defs = [
-        { key: 'shake', label: '화면 흔들림', on: shakeEnabled },
-        { key: 'sound', label: '소리', on: soundEnabled },
-        // 라벨은 「판 나가기」 그대로다 — 검사가 이 글자로 「출구가 화면에 있나」를 본다.
-        { key: 'exit', label: '판 나가기',
-          val: armed ? '한 번 더' : '나가기',
-          // 잃을 것이 없으면(준비 단계) 초록, 있으면 주황. 확인을 기다리는 동안만
-          // 빨강 — 색이 바뀌는 것이 「한 번 더 누르면 진짜」의 신호다.
-          color: armed ? '#f85149' : state.phase === 'build' ? '#7ee787' : '#d29922' },
-      ];
-      ctx.textAlign = 'center';
-      for (let i = 0; i < defs.length; i++) {
-        const d = defs[i];
-        const rect = { x: pad + i * (bw + gap), y, w: bw, h: bh };
-        if (d.key === 'shake') shakeToggleRect = rect;
-        else if (d.key === 'sound') soundToggleRect = rect;
-        else exitRunRect = rect;
-
-        // **테두리가 「누를 수 있다」의 신호다.** 배경만 깔면 위아래 글줄과 안 갈린다.
-        ctx.fillStyle = d.key === 'exit' && armed ? '#2d1618' : '#161b22';
-        roundRect(rect.x, rect.y, rect.w, rect.h, Math.round(8 * plan.s));
-        ctx.fill();
-        ctx.strokeStyle = d.key === 'exit' && armed ? '#f85149' : '#30363d';
-        ctx.lineWidth = Math.max(1, Math.round(plan.s));
-        ctx.stroke();
-
-        const cx = rect.x + rect.w / 2;
-        ctx.fillStyle = '#c9d1d9';
-        ctx.font = `700 ${it.f}px system-ui, sans-serif`;
-        ctx.fillText(d.label, cx, rect.y + Math.round(9 * plan.s));
-
-        const val = d.val !== undefined ? d.val : (d.on ? '켜짐' : '꺼짐');
-        ctx.fillStyle = d.color !== undefined ? d.color : (d.on ? '#58a6ff' : '#6e7681');
-        ctx.font = `700 ${it.f}px system-ui, sans-serif`;
-        ctx.fillText(val, cx, rect.y + Math.round(25 * plan.s));
+  } else {
+    const rows=pauseHelp()[pauseTab].rows;
+    const line=Math.min(pauseTab===1?101:66,(p.bottom-p.start)/rows.length);
+    for(const [i,r] of rows.entries()){
+      const y=p.start+i*line, middle=y+line/2;
+      const icon=pauseTab===1?Math.min(48,line-7):0;
+      if(i%2===0 || icon) slab(x,y,width,line-2,ink.panel,null,6);
+      if(icon) {
+        const kind=state.deck[i];
+        if(kind) drawSprite(kind,KINDS[kind].color,x+icon/2+7,middle,icon);
       }
-      ctx.textAlign = 'left';
-    } else if (it.t === 'exitnote') {
-      // 나가면 무엇을 잃는가. **누르기 전에 화면에 떠 있어야 하는 문장이다.**
-      //
-      // **머리말과 본문을 따로 그린다.** 이어 붙여 한 번에 그리면 화면 결과는 같은데
-      // `draws.text` 에 남는 것이 합쳐진 한 줄이라, 검사의 「잃는 것을 화면에 적는다」
-      // (`exitRunNote()` 와 글자 그대로 대조)가 깨진다. 자를 흔들지 않으려고 나눈다 —
-      // 검사를 문구에 맞춰 고치면 다음에 문구만 바꿔도 검사가 같이 헐거워진다.
-      // **본문은 나가기 버튼의 값과 같은 색이다.** 잃을 것이 없으면 초록, 있으면
-      // 주황, 확인을 기다리는 동안은 빨강 — 버튼과 이 줄이 같은 색이라야 둘이 한
-      // 덩어리로 읽힌다. 회색으로 두면 「저장됩니다」가 안내문 사이에 묻힌다.
-      const noteColor = exitArmed ? '#f85149' : state.phase === 'build' ? '#7ee787' : '#d29922';
-      // 머리말 · 이음말 · 본문을 **따로** 그린다. 이어 붙이면 화면은 같은데
-      // `draws.text` 에 합쳐진 한 줄이 남아 검사의 「잃는 것을 화면에 적는다」
-      // (`exitRunNote()` 와 글자 그대로 대조)와 「확인을 화면으로 말한다」가 둘 다
-      // 깨진다. **검사를 문구에 맞춰 고치지 않고 그리는 쪽을 나눈다** — 문구에 맞춰
-      // 고치면 다음에 문구만 바꿔도 검사가 같이 헐거워진다.
-      ctx.font = `${it.f}px system-ui, sans-serif`;
-      const lead = exitArmed ? '한 번 더 누르면 나갑니다' : '판 나가기';
-      const sep = exitArmed ? '·' : '→';
-      ctx.fillStyle = exitArmed ? '#f85149' : '#6e7681';
-      ctx.fillText(lead, pad, y);
-      let nx = pad + ctx.measureText(lead + ' ').width;
-      ctx.fillStyle = '#484f58';
-      ctx.fillText(sep, nx, y);
-      nx += ctx.measureText(sep + ' ').width;
-      ctx.fillStyle = noteColor;
-      ctx.fillText(exitRunNote(), nx, y);
-    } else if (it.t === 'head') {
-      ctx.fillStyle = '#58a6ff';
-      ctx.font = `700 ${it.f}px system-ui, sans-serif`;
-      ctx.fillText(it.text, pad, y);
-    } else if (it.t === 'row') {
-      ctx.fillStyle = it.r.color || '#c9d1d9';
-      ctx.font = `700 ${it.f}px system-ui, sans-serif`;
-      ctx.fillText(it.r.label, pad, y);
-      ctx.fillStyle = '#8b949e';
-      ctx.font = `${it.f}px system-ui, sans-serif`;
-      it.lines.forEach((ln, i) => ctx.fillText(ln, pad + it.labelW, y + i * it.lineH));
-    } else {
-      ctx.fillStyle = '#484f58';
-      ctx.font = `${it.f}px system-ui, sans-serif`;
-      ctx.fillText('아무 곳이나 눌러 계속   ·   ESC', pad, y);
+      const start=x+icon+9, tx=icon?start:start+61;
+      const size=line<27?11:12.5;
+      label(r.label,start,icon?middle-13:middle,size+.5,r.color||ink.mint,750);
+      const tw=w-22-tx;
+      if(!icon && line>=36) {
+        ctx.font='500 '+size+'px system-ui, sans-serif';
+        const lines=wrapLines(r.text,tw);
+        if(lines.length===2){
+          label(lines[0],tx,middle-8,size,ink.soft,500,'left',tw);
+          label(lines[1],tx,middle+8,size,ink.soft,500,'left',tw);
+          continue;
+        }
+      }
+      label(r.text,tx,icon?middle+10:middle,size,ink.soft,500,'left',tw);
     }
   }
-  ctx.textBaseline = 'top';
+  command(p.resume,'계속하기','gold',16);
 }
 
+function resultRects() {
+  const width=Math.min(400,view.w-24),x=(view.w-width)/2,h=Math.min(view.h-18,413),y=(view.h-h)/2;
+  const gap=8, backW=Math.floor((width-36)*.32);
+  return {x,y,w:width,h,
+    back:{x:x+14,y:y+h-63,w:backW,h:46},
+    action:{x:x+14+backW+gap,y:y+h-63,w:width-28-backW-gap,h:46}};
+}
+function resultTap(x,y) {
+  if(state.phase!=='clear' && state.phase!=='over') return;
+  const r=resultRects();
+  if(inBox(r.back,x,y)) {restart();return;}
+  if(!inBox(r.action,x,y)) return;
+  const i=state.stage, deck=state.deck.slice();
+  const next=state.phase==='clear' && stageUnlocked(i+1);
+  restart();
+  pickStage(next?i+1:i);
+  if(!next && deck.length===CFG.DECK_SIZE && deck.every(k=>kindAllowed(k))) {
+    state.deckPick=deck;
+    startRun();
+  }
+}
 function drawOverlay() {
-  if (state.phase !== 'over' && state.phase !== 'clear') return;
-  ctx.fillStyle = 'rgba(13,17,23,0.85)';
-  ctx.fillRect(0, 0, view.w, view.h);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = state.phase === 'over' ? '#f85149' : '#7ee787';
-  ctx.font = '700 26px system-ui, sans-serif';
-  ctx.fillText(state.phase === 'over' ? '이번 웨이브는 못 막았습니다' : STAGES[state.stage].name + ' 클리어',
-    view.w / 2, view.h / 2 - 16);
-  ctx.fillStyle = '#8b949e';
-  ctx.font = '15px system-ui, sans-serif';
-  ctx.fillText(`웨이브 ${state.wave} / ${CFG.WAVE_MAX}`, view.w / 2, view.h / 2 + 18);
-  ctx.fillStyle = '#6e7681';
-  ctx.font = '13px system-ui, sans-serif';
-  ctx.fillText('화면을 누르면 스테이지 선택으로', view.w / 2, view.h / 2 + 52);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
+  if(state.phase!=='over' && state.phase!=='clear') return;
+  const win=state.phase==='clear', i=state.stage, next=win && stageUnlocked(i+1);
+  const r=resultRects(),{x,y,w,h}=r, cx=x+w/2;
+  const c=win?ink.gold:'#ff9984';
+  ctx.save();
+  ctx.fillStyle='#04131de0'; ctx.fillRect(0,0,view.w,view.h);
+  slab(x,y,w,h,ink.base,win?'#c2a265':'#9f6c60',16);
+  ctx.save();ctx.clip();
+  panorama(x,y,w,h*.4);
+  if(!win) {ctx.fillStyle='#23071355';ctx.fillRect(x,y,w,h*.4);}
+  ctx.restore();
+  label(num2(i+1)+'   '+STAGES[i].name,x+19,y+31,15,ink.bright,650);
+  label(win?(i===STAGES.length-1?'마지막 관문 방어!':'방어 성공!'):'방어 실패',x+17,y+68,28,c,850,'left',w*.62);
+  const stats=[['도달 웨이브',state.wave+' / '+CFG.WAVE_MAX],['남은 체력',Math.max(0,state.life)+' / '+CFG.START_LIFE],
+    ['최고 성급','★ '+Math.max(0,...state.towers.map(t=>t.star))]];
+  stats.forEach(([key,val],n)=>{
+    const sx=x+12+n*(w-24)/3, sw=(w-24)/3-4;
+    slab(sx+2,y+h*.39,sw,59,ink.panel,ink.rim,9);
+    label(key,sx+sw/2+2,y+h*.39+16,11.5,ink.soft,600,'center');
+    label(val,sx+sw/2+2,y+h*.39+39,17,ink.bright,800,'center');
+  });
+  for(const [j,k] of state.deck.entries()){
+    drawSprite(k,KINDS[k].color,cx+(j-1)*57,y+h*.63,Math.min(h*.126,48));
+  }
+  const heading=win?(next?'다음 전장   ·   '+STAGES[i+1].name:'25번째 관문을 지켰습니다')
+    :lastBreach?ENEMY[lastBreach].name+' 돌파':'다시 도전';
+  label(heading,cx,y+h*.736,15,c,750,'center');
+  const note=win?(next?STAGES[i+1].desc:'스테이지 목록에서 원하는 전장을 다시 선택할 수 있습니다')
+    :lastBreach?enemyAdvice[lastBreach]:'적의 경로가 겹치는 곳에 타워를 배치하자.';
+  label(note,cx,y+h*.796,12,ink.soft,550,'center',w-28);
+  command(r.back,'목록');
+  command(r.action,next?'다음 스테이지':'같은 덱으로 재도전','gold',14);
+  ctx.restore();
 }
 
-// ═════════════════════════════════════════════════════════════
-// 루프
-// ═════════════════════════════════════════════════════════════
+
+// 게임 루프
 let last = performance.now();
 // 지금 걸려 있는 rAF 손잡이. `reviveView` 가 「루프가 죽었나」를 보는 유일한 창이다.
 let rafId = null;
@@ -9208,6 +9263,7 @@ rafId = requestAnimationFrame(frame);
   <!-- SPECIAL THANKS. **고칠 자리는 아래 <span> 안쪽 하나뿐이다.** 이름은 ` · ` 로
        잇는다. 비워 두면 아래 스크립트가 절을 통째로 걷어서 카드가 로고만 있던 예전
        모습으로 돌아간다 — 라벨만 남고 아래가 빈 화면은 만들다 만 것으로 읽힌다. -->
+  <p class="ebTitle">이번 웨이브는<strong>못 막습니다</strong></p>
   <p class="ebThanks"><b>SPECIAL THANKS</b><span>선릉에스쿱스 · frogyong</span></p>
   <!-- 안 적으면 안 움직이는 로고가 「멈춘 화면」으로 읽힌다(머리 주석). -->
   <p class="ebTap">탭해서 시작</p>
@@ -9218,64 +9274,59 @@ rafId = requestAnimationFrame(frame);
 </div>
 <style>
   #ebIntro {
-    position: fixed; inset: 0; z-index: 9999; background: #111111;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 30px;
-    transition: opacity .38s ease;
+    position:fixed; inset:0; z-index:9999; overflow:hidden;
+    display:flex; flex-direction:column; align-items:center;
+    color:#fff6ce; background:#0c1923;
+    transition:opacity .32s ease; cursor:pointer;
   }
-  #ebIntro img {
-    width: min(58vw, 320px); image-rendering: pixelated;
-    opacity: 0; transform: scale(.94);
+  #ebIntro::before, #ebIntro::after {
+    content:""; position:absolute; inset:0; pointer-events:none;
   }
-  /* 로고보다 한참 어둡다. 같은 밝기로 두면 스튜디오 이름과 명단이 한 덩어리로 읽혀서
-     로고가 「SPECIAL THANKS 의 머리말」이 된다. 색은 게임 화면의 흐린 글자와 같은
-     값이다(#6e7681 · #484f58) — 인트로만 다른 회색을 쓰면 다른 앱에서 온 화면이 된다. */
+  #ebIntro::before {
+    background:var(--citadel, none) 66% center / cover;
+    image-rendering:pixelated;
+  }
+  #ebIntro::after {
+    background:linear-gradient(180deg,#07152ada,#0a1f3555 23%,transparent 44%,#081b2a33 60%,#061424ed 85%,#081623);
+  }
+  #ebIntro > * { position:relative; z-index:1; margin:0; }
+  #ebIntro img { margin-top:max(calc(var(--game-top,24px) + 4px),6vh); width:clamp(70px,10vh,110px); image-rendering:pixelated; }
+  #ebIntro .ebTitle {
+    font-size:min(9.5vw,6.2vh,60px); letter-spacing:-.06em;
+    line-height:1.18; text-align:center; margin-top:3vh; font-weight:900;
+    text-shadow:0 3px #132234,0 5px #112030,0 7px 18px #081524d9;
+    -webkit-text-stroke:1px #ffefc9;
+  }
+  #ebIntro .ebTitle strong { display:block; color:#ffd369; font-size:1.23em; font-weight:900; -webkit-text-stroke:1px #ffd369; }
   #ebIntro .ebThanks {
-    margin: 0; padding: 0 24px; max-width: 340px; text-align: center;
-    font: 500 11.5px/1.75 system-ui, -apple-system, sans-serif;
-    color: #6e7681; opacity: 0;
+    position:absolute; bottom:calc(max(29px,4vh) + var(--game-bottom,0px));
+    font-size:11px; text-align:center; color:#b5c7cf;
   }
-  #ebIntro .ebThanks b {
-    display: block; margin-bottom: 8px;
-    font: 700 9.5px/1 system-ui, -apple-system, sans-serif;
-    letter-spacing: .22em; color: #484f58;
-  }
-  /* 로고·명단과 달리 **화면 바닥에 붙인다.** 흐름에 넣으면 세로 가운데가 이 줄만큼
-     밀려서 로고가 위로 뜬다 — 안내 한 줄 때문에 카드의 중심이 움직이면 안 된다.
-     env() 를 모르는 웹뷰에서는 아래 줄이 통째로 무시되고 위 38px 이 남는다. */
+  #ebIntro .ebThanks b { display:block; font-size:9px; letter-spacing:.18em; color:#aec6ca; margin-bottom:4px; }
   #ebIntro .ebTap {
-    position: absolute; left: 0; right: 0; bottom: 38px;
-    bottom: calc(38px + env(safe-area-inset-bottom, 0px));
-    margin: 0; text-align: center;
-    font: 600 12px/1 system-ui, -apple-system, sans-serif;
-    letter-spacing: .08em; color: #484f58; opacity: 0;
+    position:absolute; bottom:calc(max(68px,13vh) + var(--game-bottom,0px));
+    width:clamp(174px,54vw,240px); padding:15px 0; border-radius:12px;
+    font-size:16px; font-weight:800; text-align:center; color:#3d2a13;
+    background:linear-gradient(#ffe9a7,#fabe59); border:1px solid #fff2ba;
+    box-shadow:0 4px #96592d,0 12px 23px #07101d8a;
   }
-  /* 도장은 안내보다 더 죽인다. 이건 읽으라고 두는 줄이 아니라 **의심스러울 때 확인하는**
-     줄이다 — 눈에 띄면 인트로가 개발 빌드처럼 보인다. */
-  #ebIntro .ebVer {
-    position: absolute; left: 0; right: 0; bottom: 17px;
-    bottom: calc(17px + env(safe-area-inset-bottom, 0px));
-    margin: 0; text-align: center;
-    font: 500 10px/1 system-ui, -apple-system, sans-serif;
-    letter-spacing: .06em; color: #30363d; opacity: 0;
+  #ebIntro .ebTap::before,#ebIntro .ebTap::after { content:"◆"; font-size:10px; margin:0 18px; color:#b7742d; vertical-align:middle; }
+  #ebIntro .ebVer { position:absolute; bottom:calc(9px + var(--game-bottom,0px)); font-size:10px; color:#9baeb8; }
+  #ebIntro.out { opacity:0; pointer-events:none; }
+  @media (min-aspect-ratio: 11/10) {
+    #ebIntro { align-items:flex-start; padding-left:12%; }
+    #ebIntro::after { background:linear-gradient(90deg,#07152ae8,#0b243661 45%,transparent 74%),linear-gradient(transparent 63%,#081522b0); }
+    #ebIntro .ebTitle { text-align:left; font-size:min(6vw,8vh); margin-top:10vh; }
+    #ebIntro .ebTap { bottom:24vh; }
+    #ebIntro .ebThanks { text-align:left; }
   }
-  /* **애니메이션은 `go` 가 붙어야 시작한다.** CSS 애니메이션은 문서 시계를 따라가므로
-     그냥 두면 토스 스플래시 밑에서 페이드인이 혼자 다 돌아 버린다 — 아래 스크립트가
-     첫 프레임에서 붙인다. 명단은 로고보다 0.22초 늦게 든다. 동시에 뜨면 눈이 어디를
-     볼지 못 정한다. */
-  #ebIntro.go img { animation: ebIn .5s cubic-bezier(.2,.7,.3,1) forwards; }
-  #ebIntro.go .ebThanks { animation: ebFade .5s ease .22s forwards; }
-  /* 안내는 제일 늦게 든다. 로고보다 먼저 뜨면 카드가 로고가 아니라 버튼으로 읽힌다. */
-  #ebIntro.go .ebTap { animation: ebFade .6s ease .9s forwards; }
-  #ebIntro.go .ebVer { animation: ebFade .6s ease .9s forwards; }
-  @keyframes ebIn { to { opacity: 1; transform: scale(1); } }
-  @keyframes ebFade { to { opacity: 1; } }
-  #ebIntro.out { opacity: 0; pointer-events: none; }
-  @media (prefers-reduced-motion: reduce) {
-    #ebIntro.go img, #ebIntro.go .ebThanks, #ebIntro.go .ebTap, #ebIntro.go .ebVer {
-      animation: none; opacity: 1; transform: none;
-    }
+  @media (prefers-reduced-motion:no-preference) {
+    #ebIntro.go .ebTitle { animation:enterTitle .5s ease-out; }
+    #ebIntro.go .ebTap { animation:beckon 2.6s ease-in-out infinite; }
+    @keyframes enterTitle { from { opacity:.2; transform:translateY(12px); } }
+    @keyframes beckon { 50% { transform:translateY(-3px); } }
   }
+
 </style>
 <script>
 (() => {

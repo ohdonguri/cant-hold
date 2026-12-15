@@ -24,6 +24,7 @@
 //   node sync.mjs            생성
 //   node sync.mjs --check    지금 파일이 최신인지만 확인 (안 고침)
 
+import { withTowerAssets } from '../tools/tower-assets.mjs';
 import { readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync, rmSync, cpSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -52,7 +53,7 @@ function spriteDrift(src = SPRITES_SRC, out = SPRITES_OUT) {
     !readFileSync(join(src, rel)).equals(readFileSync(join(out, rel))));
 }
 
-let s = readFileSync(SRC, 'utf8');
+let s = withTowerAssets(readFileSync(SRC, 'utf8'));
 
 // 표식 하나를 찾는다. 못 찾거나 여러 번 나오면 멈춘다 — 여러 번 나오면 어느 쪽을
 // 자를지가 실행마다 달라지는 것이 아니라 **처음 것만 잘려** 나머지가 조용히 남는다.
@@ -98,16 +99,6 @@ function replaceOnce(needle, replacement) {
 replaceOnce('applyBundle(loadLocal());', 'canvas.inert = true;');
 const tap = 'function stageTap(px, py) {';
 replaceOnce(tap, tap + '\n  if (tossGame.onTap?.(px, py)) return;');
-const title = 'ctx.fillText(`${r.i + 1}. ${r.def.name}`, r.x + 16, r.y + 12);';
-replaceOnce(title, title + `
-    if (cleared[r.i]) {
-      ctx.save();
-      ctx.fillStyle = '#7ee787';
-      ctx.font = '600 12px system-ui, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText('클리어', r.x + r.w - 16, r.y + 14);
-      ctx.restore();
-    }`);
 
 // ── 2) manifest 링크 ─────────────────────────────────────────
 const MANIFEST = '<link rel="manifest" href="./manifest.webmanifest">\n';
@@ -176,14 +167,17 @@ for (const [needle, why] of [
   if (!s.includes(needle)) throw new Error(`토스판에서 ${why} 가 사라졌다 (${needle})`);
 }
 
-// 토스에서 남긴 이름이 웹판 쪽 쓰임과 어긋나면 토스판이 부팅에서
-// ReferenceError 로 죽는다. 그런데 위 「있어야 한다」 목록만으로는 **스텁 자기 자신이
-// 그 이름을 갖고 있으니 통과**다. 그래서 쓰임의 **개수**를 본다 — 스텁 밖에서
-// 최소 셋(STAGE_TAIL_H · 로그인 줄 그리기 · stageTap)이 CLOUD_UI 를 봐야 한다.
-// (지금은 5 이상이다.)
-const uses = s.split('CLOUD_UI').length - 1;
-if (uses < 5) throw new Error(
-  `CLOUD_UI 쓰임이 ${uses} 개뿐이다 — 웹판에서 이 이름이 바뀌었거나 로그인 줄의 가림이 풀렸다`);
+// 단순 문자열 개수로는 주석과 스텁도 사용처로 센다. 실제 세 경로의 가드를 검사한다.
+for (const [name, guard] of [
+  ['stageListMetrics', /CLOUD_UI\s*\?/],
+  ['drawStageSelect', /if\s*\(CLOUD_UI\)/],
+  ['stageTap', /if\s*\(CLOUD_UI\s*&&/],
+]) {
+  const start = s.indexOf('function ' + name + '(');
+  if (start < 0 || !guard.test(s.slice(start, s.indexOf('\n}', start)))) {
+    throw Error(name + '에서 계정 가림 조건을 확인하세요.');
+  }
+}
 
 if (process.argv.includes('--check')) {
   const cur = existsSync(OUT) ? readFileSync(OUT, 'utf8') : '';

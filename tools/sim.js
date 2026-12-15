@@ -229,6 +229,9 @@ function patch(src, overrides) {
 }
 
 const EXPOSE = [
+  'suggestedDeck', 'recommendRect', 'forecastRects', 'pauseLayout', 'dockRects', 'resultRects',
+  'buildOptions', 'selectQuickSlot', 'placeQuick', 'inspectForecast', 'pauseTap', 'resultTap',
+  'terrainFiles', 'loadTerrain', 'loadTowerArt',
   'STAGE_THEMES', 'stageTheme', 'drawAuraFields', 'drawAnimatedTower', 'enemyMotion', 'drawEffects', 'paintedTerrain',
   'CFG', 'state', 'update', 'KINDS', 'KIND_KEYS', 'ENEMY', 'WAVES', 'STAR_MULT',
   'waveHp', 'summon', 'summonCost', 'canPlace', 'occupancy', 'firstOpenRow', 'nextUnlockWave',
@@ -281,7 +284,7 @@ const EXPOSE = [
   // AudioContext 스텁이 있어도 actx 가 null 인 채로 돈다(밸런스 경로 영향 0).
   'sfx', 'sfxUnlock', 'sfxStats', 'SFX', 'SFX_VOICE_CAP', 'setSoundEnabled', 'toggleSound', 'fxState',
   'render', 'restart', 'drawPause', 'choiceRects', 'openChoice', 'selectedTower', 'buttons',
-  'startRun', 'toggleDeckPick', 'deckCardRects', 'deckStartRect', 'deckLayout', 'GROUPS', 'AURA_KINDS', 'pickerRects', 'pickerHit', 'pickerLayout',
+  'startRun', 'toggleDeckPick', 'deckCardRects', 'deckStartRect', 'replaceRunLayout', 'deckLayout', 'GROUPS', 'AURA_KINDS', 'pickerRects', 'pickerHit', 'pickerLayout',
   // 방사형 소환(#68 · 두 단계 탭은 #83). 핸들러(pointerdown)에 로직을 안 남기고
   // `pickerTap` 하나만 부르므로, 헤드리스가 손가락 없이 「첫 탭 · 옮겨 탭 · 둘째 탭」을
   // 전부 밟을 수 있다 — mergePlace 와 같은 규칙이다.
@@ -355,7 +358,8 @@ function load(overrides, opts) {
   const drawGeom = [];
   const drawImages = [];
   const drawXform = [];
-  const canvas = { getContext: () => stubCtx(drawLog, drawTexts, drawGeom, drawImages, drawXform), addEventListener: () => {}, width: 0, height: 0, style: {} };
+  const pointerListeners = new Map();
+  const canvas = { getContext: () => stubCtx(drawLog, drawTexts, drawGeom, drawImages, drawXform), addEventListener: (type,fn) => pointerListeners.set(type,fn), width: 0, height: 0, style: {} };
 
   // PNG 스프라이트의 로딩 전/완료/실패를 브라우저와 같은 속성으로 밟는다.
   // 테스트는 이 가짜를 단언하지 않고, 실제 drawImage 가 무엇을 받았는지만 본다.
@@ -438,9 +442,20 @@ function load(overrides, opts) {
         .map(e => ({ x: e.a[0], y: e.a[1], r: e.a[2] }));
     },
   };
+  // Canvas fixtures can supply any biome or a hypothetical directional sprite.
+  // Load it through the same asset registry as the game, only when a test requests it.
+  api.tap = (x,y) => {
+    const e = { clientX: x + api.view.left, clientY: y + api.view.top, pointerId: 1 };
+    for (const type of ['pointerdown','pointerup']) pointerListeners.get(type)(e);
+  };
   api.images = {
     get(src) { return imageBySrc.get(src) || null; },
     load(src) {
+      if (!imageBySrc.has(src)) {
+        const family = Object.keys(api.terrainFiles).find(k => api.terrainFiles[k] === src);
+        if (family) api.loadTerrain(family);
+        if (src.startsWith('assets/sprites/towers/')) api.loadTowerArt([path.basename(src)]);
+      }
       const im = imageBySrc.get(src);
       if (!im) return null;
       im.complete = true; im.naturalWidth = 256; im.naturalHeight = 256;
