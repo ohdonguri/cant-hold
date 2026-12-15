@@ -2583,6 +2583,11 @@ function activateChoice(c) {
   }
 
   if (c.tier === 7) {
+    // 공격이 없는 조폐소에 무효 특성을 제시하지 않는다.
+    if (t.kind === 'mint') {
+      state.choice = { towerId: t.id, tier: 7, options: MINT_TRAITS.slice() };
+      return true;
+    }
     const pool = TRAIT_KEYS.slice();
     const picks = [];
     for (let i = 0; i < 3 && pool.length; i++)
@@ -2610,7 +2615,22 @@ function applyChoice(opt) {
   if (!c) return;
   const t = state.towers.find(v => v.id === c.towerId);
   if (t) {
-    if (c.mode === 'inherit') {
+    if (c.mode === 'crystal') {
+      // 5성까지 고르기 전에는 타워와 저장 데이터 모두 원래 경로를 유지한다.
+      if (!c.options.includes(opt)) return;
+      if (t.t7 !== 'crystal' || state.phase !== 'build') { pumpChoices(); return; }
+      if (c.tier === 3) {
+        state.choice = { ...c, tier: 5, b3: opt, options: [opt + '1', opt + '2'] };
+        return;
+      }
+      if (t.b3 !== c.b3 || t.b5 !== opt) {
+        t.b3 = c.b3;
+        t.b5 = opt;
+        t.streak = 0;
+        t.arcKills = 0;
+        t.lastTarget = null;
+      }
+    } else if (c.mode === 'inherit') {
       const chain = c.chains[opt] || c.chains[0];
       t.b3 = chain.b3;
       t.b5 = chain.b5;
@@ -2625,7 +2645,7 @@ function applyChoice(opt) {
 function sellSelected() {
   const t = state.towers.find(v => v.id === state.selected);
   if (!t) return;
-  state.gold += Math.round(10 * STAR_MULT[t.star] * 0.4);
+  state.gold += sellValue(t);
   state.towers = state.towers.filter(v => v.id !== t.id);
   state.selected = null;
 }
@@ -2646,7 +2666,7 @@ const BRANCH = {
   },
   eroder: {
     A:  { name: '확산', desc: '범위 +50%, 효과 -30%' },
-    B:  { name: '심층', desc: '범위 -12%, 효과 2배, 마법딜 +15%' },
+    B:  { name: '심층', desc: '범위 -15%, 효과 2배, 마법딜 +15%' },
     A1: { name: '역병', desc: '오라 이탈 후 3초 유지' },
     A2: { name: '쇠약', desc: '오라 내 이속 -15%' },
     B1: { name: '붕괴', desc: '마방 음수 허용 (-30%p)' },
@@ -2658,30 +2678,30 @@ const BRANCH = {
     A1: { name: '한파', desc: '슬로우 대상 받는 딜 +12%' },
     A2: { name: '동상', desc: '슬로우 대상 초당 순수딜' },
     B1: { name: '연쇄 빙결', desc: '적 빙결 시 1.5칸 내 최대 2마리도 0.5초 빙결' },
-    B2: { name: '취약 결정', desc: '빙결 해제 시 취약 +25%' },
+    B2: { name: '취약 결정', desc: '빙결 해제 후 3초간 받는 피해 +25%' },
   },
   mortar: {
     A:  { name: '연발', desc: '공속 2배, 딜 55%, 반경 -20%' },
     B:  { name: '중포', desc: '공속 -30%, 딜 180%, 반경 +40%' },
     A1: { name: '탄막', desc: '3발 분산 착탄' },
     A2: { name: '소이', desc: '착탄 지점 장판 3초' },
-    B1: { name: '충격파', desc: '착탄 시 0.5초 기절' },
+    B1: { name: '충격파', desc: '착탄 시 0.3초 기절' },
     B2: { name: '철갑탄', desc: '방어력 50% 무시, 정예 +40%' },
   },
   marksman: {
-    A:  { name: '속사', desc: '공속 +80%, 딜 60%, 연속타격 누적' },
+    A:  { name: '속사', desc: '공속 +80%, 딜 60%, 연타당 딜 +8% (최대 5회)' },
     B:  { name: '일격', desc: '공속 -40%, 딜 250%, 치명 25%' },
-    A1: { name: '표식', desc: '5연타 시 모든 타워 딜 +20%' },
+    A1: { name: '표식', desc: '5연타부터 2.5초간 대상이 받는 피해 +20%' },
     A2: { name: '점사', desc: '처치 시 즉시 재공격' },
-    B1: { name: '처형', desc: 'HP 18% 이하 즉사' },
-    B2: { name: '관통사격', desc: '뒤쪽 3마리 관통' },
+    B1: { name: '처형', desc: '적중 전 체력 18% 이하 즉사 (정예 제외)' },
+    B2: { name: '관통사격', desc: '주 대상 외에 사거리 안 체력이 높은 적 최대 3명 추가 공격' },
   },
   arc: {
     A:  { name: '속사 코일', desc: '충전 1.2초, 딜 50%' },
     B:  { name: '과충전', desc: '충전 4초, 딜 240%, 관통 무제한' },
     A1: { name: '연쇄', desc: '옆으로 3회 튐' },
-    A2: { name: '공명', desc: '연속 명중 시 마방 -5%p 누적' },
-    B1: { name: '소멸', desc: '처치 수만큼 다음 딜 +15%' },
+    A2: { name: '공명', desc: '명중당 마방 -5%p 누적 (최대 -25%p)' },
+    B1: { name: '소멸', desc: '처치당 피해 +15% 누적 (최대 +150%)' },
     B2: { name: '순수 광선', desc: '순수딜로 변경, 딜 65%' },
   },
   // 조폐소만 문장으로 적는다. 나머지는 이미 굴러가는 걸 눈으로 보고 고르지만
@@ -2690,7 +2710,7 @@ const BRANCH = {
     A:  { name: '이자', desc: '웨이브마다 보유 골드의 3% 추가 (성급 x40 상한)' },
     B:  { name: '징수', desc: '사거리 안에서 적이 죽으면 성급만큼 골드' },
     A1: { name: '투자', desc: '웨이브 클리어 골드 +25%' },
-    A2: { name: '환급', desc: '판매하면 전액 환불, 합성 비용 0' },
+    A2: { name: '환급', desc: '모든 타워 판매가 100%, 합성 비용 0' },
     B1: { name: '현상금', desc: '정예를 잡을 때마다 +50G (거리 무관)' },
     B2: { name: '약탈', desc: '징수할 때 25% 확률로 골드 대신 정수' },
   },
@@ -2699,13 +2719,14 @@ const BRANCH = {
 const TRAITS = {
   engrave:   { name: '각인', desc: '인접 타워 딜 +25%' },
   overclock: { name: '연산 과부하', desc: '공속 +50%, 사거리 -25%' },
-  crystal:   { name: '결정화', desc: '분기 무료 재선택' },
+  crystal:   { name: '결정화', desc: '준비 중 3·5성 분기 무료 재선택' },
   collector: { name: '징수관', desc: '처치 시 +2G' },
-  execute:   { name: '처형 프로토콜', desc: 'HP 12% 이하 즉사' },
+  execute:   { name: '처형 프로토콜', desc: '적중 전 체력 12% 이하 즉사 (정예 제외)' },
   stalwart:  { name: '불굴', desc: '면역몹에게도 디버프 30%' },
   resonance: { name: '공명 코어', desc: '같은 종류 1개당 딜 +8%' },
 };
 const TRAIT_KEYS = Object.keys(TRAITS);
+const MINT_TRAITS = ['engrave', 'crystal'];
 
 // ── 도감과 체력 데이터 ──────────────────────────────────────
 // 실제 분기 정의를 읽는다. 밸런스 문구가 바뀌면 도감도 함께 바뀐다.
@@ -2767,6 +2788,8 @@ function openTowerGuide(kind = 'shredder') {
   showTowerGuideKind(kind);
   towerGuideDialog.showModal();
   towerGuideDialog.querySelector('.guide-close').focus();
+  // 닫힌 dialog는 레이아웃이 없어 scrollTop이 적용되지 않는 브라우저가 있다.
+  towerGuideDialog.querySelector('.guide-scroll').scrollTop = 0;
 }
 function closeTowerGuide() {
   if (!towerGuideOpen) return;
@@ -2808,12 +2831,18 @@ function showTowerGuideKind(kind) {
     }
     route.append(descendants); detail.append(route);
   }
+  const mint = kind === 'mint';
+  const note = mint
+    ? '조폐소는 공격하지 않아 각인과 결정화 중 하나를 고릅니다. 아래에 다른 타워의 특성도 함께 표시합니다.'
+    : '무작위로 제시되는 특성 3개 중 하나를 고릅니다. 기존 3·5성 분기는 유지됩니다.';
   detail.append(guideNode('h2', 'guide-section-title', '★7  최종 공통 특성'),
-    guideNode('p', 'guide-seven-note', '아래 공통 특성 중 무작위 3개가 제시되며, 하나를 선택합니다. 기존 3성·5성 분기는 유지됩니다.'));
+    guideNode('p', 'guide-seven-note', note));
   const traits = guideNode('div', 'guide-traits');
   for (const trait of data.traits) {
     const card = guideNode('article', 'guide-trait');
+    const excluded = mint && !MINT_TRAITS.includes(trait.key);
     card.append(guideNode('h3', '', trait.name), guideNode('p', '', trait.desc));
+    if (excluded) card.append(guideNode('span', 'guide-eyebrow', '조폐소 선택 불가'));
     traits.append(card);
   }
   detail.append(traits, guideNode('p', 'guide-note', '공통 특성의 효과는 타워의 공격 방식과 역할에 맞춰 고르세요.'));
@@ -3774,6 +3803,12 @@ function ampPhys(e) { return e.physVuln || 0; }
 // tick = 매 프레임 들어가는 지속딜. 피격 플래시를 내지 않는다.
 // 안 그러면 장판 안의 적이 계속 흰색이라 다른 상태 표시가 전부 묻힌다.
 function damage(e, raw, type, src, tick) {
+  if (e.dead) return 0;
+  // 적중 직전의 체력으로 판정한다. 직격, 폭발, 장판, 연쇄 모두 같은 규칙이다.
+  if (src?.t7 === 'execute' && src.kind !== 'mint' && !ENEMY[e.kind].elite && e.hp <= e.maxHp * 0.12) {
+    killEnemy(e, src, type);
+    return 0;
+  }
   let d = raw;
   if (type === 'physical') {
     let armor = effArmor(e);
@@ -3795,8 +3830,7 @@ function damage(e, raw, type, src, tick) {
   return d;
 }
 
-// type 은 처치 연출을 고르는 데만 쓴다. 즉사 경로(관측소 B1 처형, 7성 처형
-// 프로토콜)는 damage() 를 안 거치므로 호출부에서 직접 넘겨야 한다.
+// type은 처치 연출을 고른다. 관측소 B1의 18% 처형도 같은 처치 경로를 쓴다.
 function killEnemy(e, src, type) {
   if (e.dead) return;
   e.dead = true;
@@ -3903,6 +3937,7 @@ function fireTower(t, dt) {
     const each = list.length ? towerDmg(t) / towerCd(t) * CFG.FROST_FIELD / list.length : 0;
     for (const e of list) {
       damage(e, each * dt, 'magic', t, true);
+      if (e.dead) continue;
       const s = debuffScale(e, t);
       if (s <= 0) continue;
       e.slowNext = Math.max(e.slowNext, amt * s);
@@ -4045,7 +4080,6 @@ function fireTower(t, dt) {
       // 빼므로, 이 순서라야 "죽은 적에는 스파크가 없다"가 정상 킬과 같은 한 규칙이
       // 된다. 딜·판정·killEnemy 인자는 그대로고 연출 호출 하나가 뒤에 붙었다.
       if (t.b5 === 'B1' && !ENEMY[e.kind].elite && e.hp / e.maxHp <= 0.18) { killEnemy(e, t, type); beam(t, e); continue; }
-      if (t.t7 === 'execute' && !ENEMY[e.kind].elite && e.hp / e.maxHp <= 0.12) { killEnemy(e, t, type); beam(t, e); continue; }
       damage(e, d, type, t);
       beam(t, e);
     }
@@ -4411,7 +4445,9 @@ function layoutButtons() {
   const t = selectedTower();
   if (t) {
     const py = rushY - gap - 32;
-    const bw = (view.w - pad * 2 - gap) / 2;
+    const crystal = t.star === 7 && t.t7 === 'crystal';
+    const n = crystal ? 3 : 2;
+    const bw = (view.w - pad * 2 - gap * (n - 1)) / n;
     buttons.push({
       x: pad, y: py, w: bw, h: 32,
       label: () => `판매  +${sellValue(t)}G`,
@@ -4419,9 +4455,16 @@ function layoutButtons() {
       fn: sellSelected,
       quiet: true,
     });
-    buttons.push({
+    if (crystal) buttons.push({
       x: pad + bw + gap, y: py, w: bw, h: 32,
-      label: () => `분기 재선택  정수 1`,
+      label: () => '3·5성 무료',
+      enabled: () => state.phase === 'build' && !state.choice,
+      fn: changeCrystalPath,
+      quiet: true,
+    });
+    buttons.push({
+      x: pad + (bw + gap) * (n - 1), y: py, w: bw, h: 32,
+      label: () => t.star === 7 ? '7성 정수 1' : '분기 재선택  정수 1',
       enabled: () => state.essence > 0 && t.star >= 3,
       fn: rechoose,
       quiet: true,
@@ -4433,9 +4476,15 @@ function selectedTower() { return state.towers.find(t => t.id === state.selected
 function sellValue(t) { return Math.round(10 * STAR_MULT[t.star] * (mergeIsFree() ? 1 : 0.4)); }
 
 // 정수를 써서 이미 고른 분기를 다시 고른다. 편성이 바뀌어 빌드가 죽었을 때의 탈출구.
+function changeCrystalPath() {
+  const t = selectedTower();
+  if (!t || t.star !== 7 || t.t7 !== 'crystal' || state.phase !== 'build' || state.choice || state.paused) return;
+  state.choice = { mode: 'crystal', towerId: t.id, tier: 3, options: ['A', 'B'] };
+}
+
 function rechoose() {
   const t = selectedTower();
-  if (!t || state.essence <= 0) return;
+  if (!t || t.star < 3 || state.essence <= 0 || state.choice || state.paused) return;
   state.essence--;
   const tier = t.star >= 7 ? 7 : t.star >= 5 ? 5 : 3;
   if (tier === 3) { t.b3 = null; t.b5 = null; }
@@ -5486,12 +5535,17 @@ function choiceRects() {
   const h = state.choice.mode === 'inherit' ? 100 : 84;
   const total = n * h + (n - 1) * gap;
   const x = (view.w - w) / 2;
-  let y = (view.h - total) / 2 + 20;
+  let y = (view.h - total) / 2 + (state.choice.mode === 'crystal' ? 0 : 20);
   return state.choice.options.map(opt => {
     const r = { opt, x, y, w, h };
     y += h + gap;
     return r;
   });
+}
+
+function crystalCancelRect() {
+  const [first, second] = choiceRects();
+  return {x: first.x, y: second.y + second.h + 14, w: first.w, h: 40};
 }
 
 function choiceLabel(opt) {
@@ -5580,6 +5634,7 @@ canvas.addEventListener('pointerdown', e => {
   }
 
   if (state.choice) {
+    if (state.choice.mode === 'crystal' && inBox(crystalCancelRect(), px, py)) { pumpChoices(); return; }
     const hit = choiceRects().find(r => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h);
     if (hit) applyChoice(hit.opt);
     return;
@@ -5813,7 +5868,8 @@ function goBack() {
   if (state.phase === 'over' || state.phase === 'clear') { restart(); return; }
   if (quickKind) { quickKind=null; return; }
   if (state.picker) { state.picker = null; return; }
-  if (state.choice) return;                      // 분기 선택은 되돌릴 수 없으니 안 닫는다
+  if (state.choice?.mode === 'crystal') { pumpChoices(); return; }
+  if (state.choice) return;                      // 합성은 되돌릴 수 없으니 안 닫는다
   if (state.paused) { togglePause(); return; }   // 덮개를 먼저 걷는다
   if (state.phase === 'stage') return;           // 목록이 끝이다. 더 뒤는 페이지 밖이다
   if (state.phase === 'deck') { restart(); return; }
@@ -8552,7 +8608,8 @@ function drawChoice() {
     view.w / 2, rects[0].y - 46, view.w - 24, 17);
   ctx.fillStyle = ink.soft;
   fitText(
-    inherit ? '합친 두 타워의 분기가 달랐다. 남길 쪽을 고른다'
+    c.mode === 'crystal' ? '결정화 · 무료 변경  /  뒤로 가면 취소'
+      : inherit ? '합친 두 타워의 분기가 달랐다. 남길 쪽을 고른다'
             : '정수를 쓰면 나중에 다시 고를 수 있다',
     view.w / 2, rects[0].y - 24, view.w - 24, 12);
 
@@ -8571,7 +8628,7 @@ function drawChoice() {
     const badgeX = r.x + r.w - 27, badgeY = r.y + 27;
     if (c.tier === 7 && !inherit) drawTraitBadge(r.opt, badgeX, badgeY, 12);
     else {
-      const chain = inherit ? c.chains[r.opt] : c.tier === 3 ? { b3: r.opt } : { b3: t.b3, b5: r.opt };
+      const chain = inherit ? c.chains[r.opt] : c.tier === 3 ? { b3: r.opt } : { b3: c.b3 || t.b3, b5: r.opt };
       drawTowerTech({ ...chain, star: chain.b5 ? 5 : 3 }, badgeX, badgeY, 12);
     }
     fitText(info.name, r.x + 18, r.y + 18, r.w - 70, 16);
@@ -8587,6 +8644,7 @@ function drawChoice() {
     ctx.textAlign = 'center';
   }
   ctx.textAlign = 'left';
+  if (c.mode === 'crystal') command(crystalCancelRect(), '취소', 'plain', 14);
 }
 
 // 카드 한 줄에 문장을 넣는다. 접을 자리가 없는 칸이라 넘치면 글씨를 줄이고,
@@ -9083,7 +9141,7 @@ rafId = requestAnimationFrame(frame);
   <!-- 빌드 도장. **웹판에서는 비어 있고** 토스판 sync.mjs 만 채운다. 기기에는
        콘솔이 없어서, QR 로 켠 판이 방금 올린 것인지 예전 것인지 화면에서 가릴
        방법이 없으면 테스트가 성립이 안 된다(toss.js 의 AD_DEBUG 와 같은 사정). -->
-  <p class="ebVer">v1.1.0</p>
+  <p class="ebVer">v1.1.1</p>
 </div>
 <style>
   #ebIntro {

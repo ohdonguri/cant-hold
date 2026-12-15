@@ -6,7 +6,7 @@
     "test:toss": "node tools/toss-progress-browser.mjs",
     "test:guide": "node tools/guide-health-browser-check.js",
     "test:merge": "node tools/five-star-merge-check.mjs",
-    "test": "node --test tools/remaster.test.js tools/toss-progress.test.mjs tools/cloud-save.test.js tools/bgm.test.js tools/freeze-immunity.test.js tools/guide-health.test.js tools/shortcut.test.js && node tools/test.js && node tools/seedcheck.js",
+    "test": "node --test tools/trait-release.test.js tools/remaster.test.js tools/toss-progress.test.mjs tools/cloud-save.test.js tools/bgm.test.js tools/freeze-immunity.test.js tools/guide-health.test.js tools/shortcut.test.js && node tools/test.js && node tools/seedcheck.js",
     "seedcheck": "node tools/seedcheck.js",
     "art:check": "node tools/art-check.js",
     "terrain:check": "node tools/terrain-check.js",

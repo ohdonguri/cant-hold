@@ -26,6 +26,8 @@ const assert = require('node:assert/strict');
   assert.equal(await page.locator('.guide-tab').count(),7);
   for(const kind of ['shredder','eroder','frost','mortar','marksman','arc','mint']){
    await page.locator(`[data-kind="${kind}"]`).click();
+   await page.waitForFunction(() => document.querySelector('.guide-sprite')?.naturalWidth > 0);
+   assert.equal(await page.locator('.guide-tower h2').innerText(),await page.locator(`[data-kind="${kind}"]`).innerText());
    assert.equal(await page.locator('.guide-path').count(),2);assert.equal(await page.locator('.guide-child').count(),4);assert.equal(await page.locator('.guide-trait').count(),7);
   }
   await page.locator('[data-kind="frost"]').click();
@@ -35,6 +37,10 @@ const assert = require('node:assert/strict');
   await page.screenshot({path:`/tmp/tower-guide-seven-${width}-${topReserve}.png`});
   await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>towerGuideOpen),false);
   assert.equal(await page.evaluate(()=>state.paused),false);
+  await page.mouse.click(width-60,33+await page.evaluate(()=>view.top));
+  await page.locator('dialog[open]').waitFor();
+  assert.equal(await page.locator('.guide-scroll').evaluate(e=>e.scrollTop),0,'reopening the guide should show the tower image first');
+  await page.locator('.guide-close').click();
   await page.evaluate(()=>{state.phase='deck';state.deckPick=KIND_KEYS.slice(0,CFG.DECK_SIZE);});
   const deckBefore = await page.evaluate(()=>state.deckPick.slice());
   await page.waitForTimeout(100);
