@@ -1769,8 +1769,8 @@ function known(name, worse, detail, why) {
     const drawn = g.draws.text;
     ok('  덱 화면이 이유를 실제로 그린다', drawn.includes(note),
       drawn.filter(s => s.includes('못 고른다')).join(' | ') || '(안 그림)');
-    const banned = drawn.filter(s => s === '이 판 금지').length;
-    ok('  막힌 카드마다 「이 판 금지」가 붙는다', banned === BLOCK.length,
+    const banned = drawn.filter(s => s === '선택 불가').length;
+    ok('  막힌 카드마다 「선택 불가」가 붙는다', banned === BLOCK.length,
       banned + '/' + BLOCK.length);
     // 허용된 카드는 사거리를 그대로 단다. 위 줄만 있으면 「전부 금지로 칠했다」도 통과한다.
     // **접두사로 세면 안 된다** — 공격 그룹 머리말이 「사거리 안의 적을…」로 시작한다.
@@ -2631,12 +2631,21 @@ function poolDeck(g, st) {
   // 찍혀 「뒤집혔다」로 읽힌다 — 아래 인접 쌍 줄의 요지가 「그 차이는 안 읽힌다」인데.
   const dp = d => { const v = Math.round(d * 100) / 100; return (v >= 0 ? '+' : '') + v.toFixed(2); };
 
-  // 풀 목록도 판 정의에서 만든다(위 「명단은 배열 전체다」와 같은 규칙). 빈 풀은
-  // 아예 안 나오므로, 제약 판이 하나도 없으면 이 루프는 지금까지와 정확히 같은 일을 한다.
-  // **이름을 여기 안 적는다**(#56) — 행에 붙은 풀에서 그대로 모은다. 풀 이름을 배열로
-  // 박아 두면 새 풀(1덱)이 생겼을 때 이 루프만 조용히 그 판들을 안 본다.
-  const pools = [...new Set(rows.map(r => r.pool))]
-    .map(key => ({ key, rows: rows.filter(r => r.pool === key) }));
+  // ㉑~㉕의 목표는 숙련 빌드로 각 판을 90% 이상 클리어하는 것이다.
+  // 준비 단계에서 실제 골드만 쓰는 세 빌드가 모두 클리어 가능한지 매번 확인한다.
+  // 배포 전에는 npm run balance:late 로 판당 300회, 270승 이상을 따로 검증한다.
+  // 초반 전멸과 5성 도달 검사는 기존처럼 모든 판에 적용한다.
+  const { lateStages, measure } = require('./late-game');
+  for (const stage of lateStages) {
+    const wins = measure(stage, 3);
+    ok('S' + stage + ' 세 빌드가 각각 클리어한다', wins.every(count => count > 0),
+      wins.map(count => count + '/6').join(' · '));
+  }
+
+  // 위 다섯 판만 기존 진도 순서·클리어 상한에서 분리한다.
+  const curveRows = rows.filter(row => !lateStages.includes(row.st + 1));
+  const pools = [...new Set(curveRows.map(r => r.pool))]
+    .map(key => ({ key, rows: curveRows.filter(r => r.pool === key) }));
 
   for (const pool of pools) {
     const pr = pool.rows;

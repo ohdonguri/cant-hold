@@ -9,6 +9,7 @@
 // 얻는 바이트보다 깨질 위험이 크다.
 //
 // 의존성은 두지 않는다. 이 리포는 npm 패키지가 하나도 없는 게 원칙이다.
+import { withTowerAssets } from './tools/tower-assets.mjs';
 import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -90,7 +91,7 @@ function stripJsComments(src) {
 const squeezeLines = s => s.split('\n').map(l => l.trim()).filter(Boolean).join('\n');
 
 function build() {
-  const html = readFileSync(SRC, 'utf8');
+  const html = withTowerAssets(readFileSync(SRC, 'utf8'));
 
   const scriptStart = html.indexOf('<script>');
   const scriptEnd = html.indexOf('</' + 'script>');
@@ -222,7 +223,7 @@ function verify({ html, out, minJs }) {
   const missingSprites = spriteFiles.filter(p => !existsSync(join(OUT_DIR, p)));
   if (missingSprites.length) throw new Error('배포 폴더에 없는 스프라이트: ' + missingSprites.join(', '));
   const terrainFiles = [...out.matchAll(/['"](assets\/terrain\/[^'"]+\.png)['"]/g)].map(m => m[1]);
-  if (new Set(terrainFiles).size !== 8 || terrainFiles.some(p => !existsSync(join(OUT_DIR, p))))
+  if (new Set(terrainFiles).size !== 9 || terrainFiles.some(p => !existsSync(join(OUT_DIR, p))))
     throw new Error('배포용 지형 PNG 누락: ' + terrainFiles.join(', '));
 
   // 참조를 긁는 검사만으로는 **링크를 통째로 지운 경우**를 못 잡는다 — 참조가

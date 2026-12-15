@@ -1,35 +1,9 @@
-// 토스 미니앱 런타임. **광고와 화면 적응만 한다 — 게임 코드는 한 줄도 안 건드린다.**
-//
-// 게임 본체는 `index.html` 안의 인라인 스크립트 그대로다(웹판에서 sync.mjs 가 떠 온
-// 것). 여기서 하는 일은 둘뿐이다.
-//
-//   전면 광고   판 클리어·실패 때만. 웨이브 사이에는 안 띄운다 — 30웨이브짜리 판에서
-//               매 웨이브면 과하다
-//   배너 광고   보드가 없는 화면(스테이지 목록·덱 선택)에만. 보드 위에는 절대 안 둔다
-//
-// ── 세이브를 왜 localStorage 그대로 두는가 ────────────────────────────────
-//
-// SDK 에 `Storage` 가 있다. 확인해 보니 **기기 저장**이다.
-//
-//   · dist/index.d.cts:1883 — "로컬 저장소에서 문자열 값을 가져와요", "앱이 종료되어도
-//     유지돼요". 계정 동기화라는 말이 없다
-//   · dist/index.js:2438~2462 — 구현이 `callAsyncMethod('setStorageItem')` 이다.
-//     네이티브 브리지로 그 기기의 저장소에 넣는 것이고, 서버로 올라가지 않는다
-//   · 전부 Promise 다. getItem 도 비동기다
-//
-// 즉 localStorage 와 **보장이 같다.** 기기를 옮기면 둘 다 사라진다. 그런데 게임의
-// `loadLocal()` 은 부팅 첫 줄에서 동기로 읽는다(`applyBundle(loadLocal())`). Storage 로
-// 갈아 끼우면 그 자리를 비동기로 뜯어야 하고, 세이브 형식·부팅 순서를 건드리게 된다.
-// **얻는 것이 없는데 건드릴 자리만 늘어난다.** 그래서 안 쓴다.
-//
-// 번들은 `{"v":3,"unlocked":1,"best":[],"cleared":[…15],"run":null}` 로 1KB 남짓이라
-// 용량도 문제가 아니다. 리더보드가 없으니 Firebase 프로젝트를 새로 팔 이유도 없다.
-//
-// (토스 웹뷰가 localStorage 를 지우는 일이 관측되면 그때 Storage 로 **이중화**한다 —
-//  부팅에서 localStorage 가 비었을 때만 Storage 를 읽어 채우는 식이다. 지금은 그
-//  증상이 없고, 없는 증상에 비동기 부팅을 미리 심지 않는다.)
+// 앱인토스 전용 광고, 화면 안전영역, 진행 기록과 복구 UI.
+import { TossAds, loadFullScreenAd, showFullScreenAd, Storage, User } from '@apps-in-toss/web-framework';
+import { connectProgress } from './recovery-panel.js';
 
-import { TossAds, loadFullScreenAd, showFullScreenAd } from '@apps-in-toss/web-framework';
+// tossGame과 canvas는 sync.mjs가 생성한 인라인 게임 스크립트에서 가져온다.
+connectProgress(tossGame, canvas, Storage, User);
 
 // ── 광고 그룹 ID ─────────────────────────────────────────────
 // **앱인토스 콘솔에서 발급받아 채운다.** 비어 있으면 광고 호출 자체를 안 한다 —

@@ -3,9 +3,10 @@
   "private": true,
   "description": "이번 웨이브는 못 막습니다 — 성급 합성 타워디펜스",
   "scripts": {
+    "test:toss": "node tools/toss-progress-browser.mjs",
     "test:guide": "node tools/guide-health-browser-check.js",
     "test:merge": "node tools/five-star-merge-check.mjs",
-    "test": "node --test tools/cloud-save.test.js tools/bgm.test.js tools/freeze-immunity.test.js tools/guide-health.test.js && node tools/test.js && node tools/seedcheck.js",
+    "test": "node --test tools/trait-release.test.js tools/remaster.test.js tools/toss-progress.test.mjs tools/cloud-save.test.js tools/bgm.test.js tools/freeze-immunity.test.js tools/guide-health.test.js tools/shortcut.test.js && node tools/test.js && node tools/seedcheck.js",
     "seedcheck": "node tools/seedcheck.js",
     "art:check": "node tools/art-check.js",
     "terrain:check": "node tools/terrain-check.js",
@@ -20,7 +21,8 @@
     "verify:build": "node tools/verify-build.mjs",
     "android:sync": "node build.mjs && cap sync android && node tools/android-sync.mjs",
     "android:apk": "npm run android:sync && node tools/android-build.mjs",
-    "deploy": "node build.mjs && npx --yes wrangler@4 deploy"
+    "deploy": "node build.mjs && npx --yes wrangler@4 deploy",
+    "balance:late": "node tools/late-game.js"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.5.0",
