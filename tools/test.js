@@ -1769,8 +1769,8 @@ function known(name, worse, detail, why) {
     const drawn = g.draws.text;
     ok('  덱 화면이 이유를 실제로 그린다', drawn.includes(note),
       drawn.filter(s => s.includes('못 고른다')).join(' | ') || '(안 그림)');
-    const banned = drawn.filter(s => s === '이 판 금지').length;
-    ok('  막힌 카드마다 「이 판 금지」가 붙는다', banned === BLOCK.length,
+    const banned = drawn.filter(s => s === '선택 불가').length;
+    ok('  막힌 카드마다 「선택 불가」가 붙는다', banned === BLOCK.length,
       banned + '/' + BLOCK.length);
     // 허용된 카드는 사거리를 그대로 단다. 위 줄만 있으면 「전부 금지로 칠했다」도 통과한다.
     // **접두사로 세면 안 된다** — 공격 그룹 머리말이 「사거리 안의 적을…」로 시작한다.
